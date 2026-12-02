@@ -24,11 +24,10 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-
 button,select{font:inherit;font-size:15px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
 button:hover,select:hover{border-color:#4a4e55}
 button:focus-visible,select:focus-visible{outline:2px solid var(--or);outline-offset:2px}
-button.on{background:var(--or);border-color:var(--or);color:#111}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;padding:12px max(3vw,14px);border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:.02em}
 .dot{width:12px;height:12px;border-radius:50%;background:#444;flex:none;transition:background .2s}
-.dot.ok{background:#4ade80}.dot.demo{background:var(--or)}
+.dot.ok{background:#4ade80}
 .read{display:flex;flex-direction:column;line-height:1}
 .read small{color:var(--mute);font-size:13px;margin-bottom:4px}
 .read span{font:600 30px/1 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -81,8 +80,6 @@ pre{margin:6px 0 0;max-height:200px;overflow:auto;background:var(--panel);border
     <select id="port" aria-label="Entrée MIDI"><option value="">Non connecté</option></select>
     <button id="connect">Connecter (USB)</button>
     <button id="ble">Bluetooth</button>
-    <button id="demo">Démo</button>
-    <button id="fs">Plein écran</button>
     <button id="install" hidden>Installer l’appli</button>
   </div>
 </header>
@@ -388,43 +385,6 @@ async function keepAwake(){
 document.addEventListener('pointerdown', keepAwake);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
 keepAwake();
-$('fs').addEventListener('click', async () => {
-  try { document.fullscreenElement ? await document.exitFullscreen() : await document.documentElement.requestFullscreen(); } catch(e){}
-});
-
-/* ---------- Démo (sans SEQTRAK) ---------- */
-let demoT = null, step = 0, gest = null, vt = 0;
-const CCS = [74,71,73,75,91,94,10,25,20,21,7,117,118,102,107,27];
-function demoTick(){
-  const now = performance.now();
-  handle([0xF8], vt += 60000/120/24);
-  if (step % 6 === 0){ const s = step/6; [0,4].concat(s%4===2?[1]:[], s%8===5?[7]:[], s%3===0?[9]:[]).forEach(i => handle([0x90|i, 60, 100], now)); }
-  if (step % 72 === 0 && !gest){
-    const cc = CCS[Math.floor(Math.random()*CCS.length)];
-    let ch = Math.floor(Math.random()*11);
-    if (cc === 25) ch = Math.floor(Math.random()*7);
-    if (cc === 117 || cc === 118) ch = 9;
-    if (cc === 27) ch = 7 + Math.floor(Math.random()*3);
-    const p = P[cc], a = p.min + Math.floor(Math.random()*(p.max-p.min+1)), b = p.min + Math.floor(Math.random()*(p.max-p.min+1));
-    gest = {cc, ch, a, b, k:0};
-  }
-  if (gest && step % 2 === 0){
-    const v = Math.round(gest.a + (gest.b - gest.a) * gest.k/14);
-    handle([0xB0|gest.ch, gest.cc, v], now);
-    if (++gest.k > 14) gest = null;
-  }
-  if (step === 300) handle([0xF0,0x43,0x10,0x7F,0x1C,0x0C,0x30,0x40,0x7C,0x01,0x0C,0xF7], now);
-  if (step === 600){ handle([0xB0|8,0,63],now); handle([0xB0|8,32,2],now); handle([0xC0|8,17],now); }
-  step = (step + 1) % 900;
-}
-$('demo').addEventListener('click', () => {
-  if (demoT){ clearInterval(demoT); demoT = null; $('demo').classList.remove('on'); transport(false); $('dot').className = 'dot' + (live.length ? ' ok' : ''); return; }
-  st.forEach((_,i) => setVol(i, 80 + Math.floor(Math.random()*40)));
-  setMute(5, true); $('pat').textContent = 'SYNTH 1 · 2';
-  handle([0xFA], performance.now()); step = 0; vt = performance.now();
-  demoT = setInterval(demoTick, 60000/120/24);
-  $('demo').classList.add('on'); $('dot').className = 'dot demo';
-});
 
 /* ---------- Appli installable (PWA) ---------- */
 if ('serviceWorker' in navigator && window.isSecureContext && !inFrame) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -433,9 +393,9 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instEv
 $('install').addEventListener('click', async () => { if (!instEvt) return; instEvt.prompt(); await instEvt.userChoice.catch(() => {}); instEvt = null; $('install').hidden = true; });
 window.addEventListener('appinstalled', () => { $('install').hidden = true; });
 
-if (inFrame) msg(FRAME_MSG + ' (Le bouton Démo fonctionne ici.)');
-else if (!window.isSecureContext) msg(LOCAL_MSG + ' (Le bouton Démo fonctionne quand même.)');
-else if (!navigator.requestMIDIAccess) msg('Web MIDI n’est pas disponible dans ce navigateur : le bouton Démo fonctionne, mais pour le SEQTRAK ouvre la page dans Chrome ou Edge.');
+if (inFrame) msg(FRAME_MSG);
+else if (!window.isSecureContext) msg(LOCAL_MSG);
+else if (!navigator.requestMIDIAccess) msg('Web MIDI n’est pas disponible dans ce navigateur : ouvre la page dans Chrome ou Edge.');
 }
 </script>
 </body>
