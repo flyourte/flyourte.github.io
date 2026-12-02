@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEQTRAK – écran</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d0e10">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: un afficheur de scène, sobre, lisible à 2 m, rien d'inutile.
+   IDEA: l'écran LCD qui manque au SEQTRAK — un seul gros "dernier contrôle touché".
+   PICTURE: le nom du paramètre + sa valeur en très grand, avec une jauge.
+   COLOUR and TYPE: fond nuit, encre blanc cassé, orange SEQTRAK en accent ; Barlow Condensed pour les chiffres, Inter pour le reste.
+   LAYOUT: barre d'état en haut, gros afficheur au centre, 11 pistes en bas. */
+:root{color-scheme:dark;--bg:#0d0e10;--panel:#16181b;--line:#2a2d32;--ink:#f3efe8;--mute:#8d9198;--or:#ff6a1a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow-x:clip;
+  display:grid;grid-template-rows:auto 1fr auto auto;min-height:100dvh}
+button,select{font:inherit;font-size:15px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover,select:hover{border-color:#4a4e55}
+button:focus-visible,select:focus-visible{outline:2px solid var(--or);outline-offset:2px}
+button.on{background:var(--or);border-color:var(--or);color:#111}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;padding:12px max(3vw,14px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:.02em}
+.dot{width:12px;height:12px;border-radius:50%;background:#444;flex:none;transition:background .2s}
+.dot.ok{background:#4ade80}.dot.demo{background:var(--or)}
+.read{display:flex;flex-direction:column;line-height:1}
+.read small{color:var(--mute);font-size:13px;margin-bottom:4px}
+.read span{font:600 30px/1 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.focus{display:flex;flex-direction:column;justify-content:center;gap:clamp(6px,1.5vh,16px);padding:clamp(18px,4vh,48px) max(5vw,16px);transition:opacity .6s}
+.focus.idle .pval,.focus.idle .gauge{opacity:.35}
+.who{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.chip{font:600 clamp(20px,3vw,30px)/1 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;padding:8px 14px;border-radius:8px;background:#333;color:#111;letter-spacing:.03em}
+.sub{color:var(--mute);font-size:15px}
+.pname{font:600 clamp(30px,6vw,72px)/1.05 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;text-wrap:balance}
+.pval{font:600 clamp(80px,19vw,230px)/.9 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;color:var(--or);transition:opacity .6s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gauge{position:relative;height:14px;border-radius:7px;background:var(--panel);border:1px solid var(--line);overflow:hidden;max-width:1100px;transition:opacity .6s}
+.gauge i{position:absolute;top:0;bottom:0;left:0;width:0;background:var(--or);transition:left .08s,width .08s}
+.gauge b{position:absolute;top:-2px;bottom:-2px;left:50%;width:2px;background:var(--ink);opacity:.5;display:none}
+.gauge.bi b{display:block}
+.gauge.none{visibility:hidden}
+.raw{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums;min-height:1.4em}
+.tracks{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:6px;padding:12px max(3vw,14px);border-top:1px solid var(--line)}
+.tk{position:relative;background:var(--panel);border:2px solid transparent;border-radius:10px;padding:8px 6px;display:grid;gap:6px;justify-items:center;text-align:center;transition:border-color .2s,opacity .2s}
+.tk.act{border-color:var(--c)}
+.tk.muted{opacity:.4}
+.tn{font:600 15px/1 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;white-space:nowrap;overflow:hidden;max-width:100%;color:var(--c)}
+.tn .s{display:none}
+.led{width:10px;height:10px;border-radius:50%;background:#2c2f34}
+.led.hit{background:var(--c);box-shadow:0 0 10px var(--c)}
+.vb{position:relative;width:12px;height:58px;border-radius:6px;background:#0a0b0c;overflow:hidden}
+.vb i{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--c);opacity:.85}
+.tv,.ts{font:500 15px/1 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.mb{position:absolute;bottom:6px;right:6px;font:600 12px/1 Inter;color:var(--ink);display:none}
+.tk.muted .mb{display:block}
+.foot{padding:0 max(3vw,14px) 14px;color:var(--mute);font-size:14px}
+.foot p{margin:8px 0}
+details summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
+pre{margin:6px 0 0;max-height:200px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;font:13px/1.5 ui-monospace,Menlo,monospace;color:#c9ccd1}
+#msg:empty{display:none}
+#msg{color:var(--ink);background:#2a1a10;border:1px solid #5a3218;border-radius:8px;padding:10px 12px}
+@media(max-width:760px){.tracks{grid-template-columns:repeat(6,minmax(0,1fr))}.tn .l{display:none}.tn .s{display:inline}.ctl{margin-left:0;width:100%}.read span{font-size:24px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="dot" id="dot"></span>SEQTRAK · écran</div>
+  <div class="read"><small>Tempo</small><span id="bpm">—</span></div>
+  <div class="read"><small>Swing</small><span id="swing">—</span></div>
+  <div class="read"><small>Transport</small><span id="tr">■ Stop</span></div>
+  <div class="read"><small>Pattern</small><span id="pat">—</span></div>
+  <div class="ctl">
+    <select id="port" aria-label="Entrée MIDI"><option value="">Aucune entrée</option></select>
+    <button id="connect">Connecter (USB)</button>
+    <button id="ble">Bluetooth</button>
+    <button id="demo">Démo</button>
+    <button id="fs">Plein écran</button>
+    <button id="install" hidden>Installer l’appli</button>
+  </div>
+</header>
+
+<main class="focus idle" id="focus">
+  <div class="who"><span class="chip" id="fTrack">SEQTRAK</span><span class="sub" id="fSub">en attente</span></div>
+  <div class="pname" id="fName">Tourne un encodeur</div>
+  <div class="pval" id="fVal">—</div>
+  <div class="gauge none" id="gauge"><i id="fill"></i><b></b></div>
+  <div class="raw" id="fRaw"></div>
+</main>
+
+<section class="tracks" id="tracks" aria-label="Pistes"></section>
+
+<div class="foot">
+  <p id="msg"></p>
+  <p><span id="diag">Pas encore connecté.</span> <span id="rx"></span></p>
+  <details><summary>Journal MIDI (messages bruts)</summary><pre id="log"></pre></details>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const TR = ['KICK','SNARE','CLAP','HAT 1','HAT 2','PERC 1','PERC 2','SYNTH 1','SYNTH 2','DX','SAMPLER'];
+const SH = ['KCK','SNR','CLP','HH1','HH2','PC1','PC2','SY1','SY2','DX','SMP'];
+const COL = ['#ff6a1a','#ff8c3b','#ffb04a','#ffd166','#eee08a','#ff7d6b','#ff5f7e','#3ec5ff','#64a8ff','#b391ff','#6be3a4'];
+const st = TR.map(() => ({vol:null, mute:false, msb:null, lsb:null, sound:null}));
+
+/* ---------- Paramètres (CC) — d'après le mode d'emploi SEQTRAK, §18.3 ---------- */
+const sgn = v => { const d = v - 64; return d > 0 ? '+' + d : d < 0 ? '−' + (-d) : '0'; };
+const P = {};
+const def = (cc, n, o = {}) => P[cc] = {n, min:0, max:127, ...o};
+def(7,'Volume'); def(11,'Expression');
+def(10,'Pan',{min:1,bi:1,f:v => v === 64 ? 'C' : v < 64 ? 'L' + (64 - v) : 'R' + (v - 64)});
+def(25,'Pitch',{min:40,max:88,bi:1,f:sgn,u:'demi-tons'});
+def(26,'Mono / Poly / Accord',{max:2,f:v => ['Mono','Poly','Accord'][v] ?? v});
+def(73,'Attaque'); def(75,'Decay / Release');
+def(74,'Filtre · Cutoff'); def(71,'Filtre · Résonance');
+def(91,'Envoi Reverb'); def(94,'Envoi Delay');
+def(20,'EQ · Aigus',{min:40,max:88,bi:1,f:sgn}); def(21,'EQ · Graves',{min:40,max:88,bi:1,f:sgn});
+def(5,'Portamento · Temps',{f:v => v ? v : 'Off'});
+def(65,'Portamento',{max:1,f:v => v ? 'On' : 'Off'});
+def(27,'Arpège · Type',{max:16,f:v => v ? 'Type ' + v : 'Off'});
+def(28,'Arpège · Gate'); def(29,'Arpège · Vitesse',{max:9});
+def(116,'FM · Algorithme'); def(117,'FM · Quantité de modulation');
+def(118,'FM · Fréquence du modulateur'); def(119,'FM · Feedback');
+[102,103,104].forEach((c,i) => def(c,'Master FX 1 · Param ' + (i+1),{master:1}));
+def(105,'Master FX 2 · Param',{master:1}); def(106,'Master FX 3 · Param',{master:1});
+[107,108,109].forEach((c,i) => def(c,'FX de piste · Param ' + (i+1)));
+[110,111,112].forEach((c,i) => def(c,'Reverb · Param ' + (i+1),{master:1}));
+[113,114,115].forEach((c,i) => def(c,'Delay · Param ' + (i+1),{master:1}));
+def(23,'Mute',{f:v => v >= 64 ? 'On' : 'Off'});
+def(24,'Solo',{max:11,f:v => v ? TR[v-1] ?? v : 'Off'});
+def(64,'Sustain',{f:v => v >= 64 ? 'On' : 'Off'});
+
+/* ---------- Pistes ---------- */
+$('tracks').innerHTML = TR.map((n,i) => `<div class="tk" id="tk${i}" style="--c:${COL[i]}">
+  <span class="mb">M</span><div class="tn"><span class="l">${n}</span><span class="s">${SH[i]}</span></div><div class="led" id="led${i}"></div>
+  <div class="vb"><i id="vb${i}"></i></div><div class="tv" id="tv${i}">—</div><div class="ts" id="ts${i}">—</div></div>`).join('');
+
+const ledT = [];
+function hit(i){ const l = $('led'+i); l.classList.add('hit'); clearTimeout(ledT[i]); ledT[i] = setTimeout(() => l.classList.remove('hit'), 90); }
+function setVol(i,v){ st[i].vol = v; $('vb'+i).style.height = (v/127*100) + '%'; $('tv'+i).textContent = v; }
+function setMute(i,m){ st[i].mute = m; $('tk'+i).classList.toggle('muted', m); }
+let actI = -1;
+function activate(i){ if (actI >= 0) $('tk'+actI).classList.remove('act'); actI = i; if (i >= 0) $('tk'+i).classList.add('act'); }
+
+/* ---------- Grand afficheur ---------- */
+let idleT;
+function show(trk, name, txt, pct, bi, raw){
+  const chip = $('fTrack');
+  if (typeof trk === 'number'){ chip.textContent = TR[trk]; chip.style.background = COL[trk]; $('fSub').textContent = 'Piste ' + (trk+1); activate(trk); }
+  else { chip.textContent = trk; chip.style.background = '#d9d4cc'; $('fSub').textContent = trk === 'MASTER' ? 'Effets master' : 'Projet'; activate(-1); }
+  $('fName').textContent = name;
+  $('fVal').textContent = txt;
+  const g = $('gauge'), f = $('fill');
+  g.classList.toggle('none', pct == null); g.classList.toggle('bi', !!bi);
+  if (pct != null){
+    pct = Math.max(0, Math.min(100, pct));
+    if (bi){ f.style.left = Math.min(50,pct) + '%'; f.style.width = Math.abs(pct-50) + '%'; }
+    else { f.style.left = '0'; f.style.width = pct + '%'; }
+  }
+  $('fRaw').textContent = raw || '';
+  const fo = $('focus'); fo.classList.remove('idle');
+  clearTimeout(idleT); idleT = setTimeout(() => fo.classList.add('idle'), 2500);
+}
+
+/* ---------- Tempo / transport ---------- */
+let ticks = [], sysTempoAt = 0, lastBpmDraw = 0;
+function clock(t){
+  if (ticks.length && t - ticks[ticks.length-1] > 500) ticks = [];
+  ticks.push(t); if (ticks.length > 49) ticks.shift();
+  if (ticks.length >= 25 && t - lastBpmDraw > 300 && t - sysTempoAt > 2000){
+    const beat = t - ticks[ticks.length-25];
+    $('bpm').textContent = Math.round(60000/beat); lastBpmDraw = t;
+  }
+}
+const transport = p => $('tr').textContent = p ? '▶ Lecture' : '■ Stop';
+
+/* ---------- SysEx Yamaha : F0 43 1n 7F 1C 0C ah am al dd… F7 ---------- */
+const hex = a => Array.from(a, b => b.toString(16).padStart(2,'0').toUpperCase()).join(' ');
+function sysex(d){
+  if (d[1] === 0x7E && d[3] === 0x06 && d[4] === 0x02 && d[5] === 0x43){ msg(''); $('fSub').textContent = 'SEQTRAK identifié'; return; }
+  if (!(d[1] === 0x43 && (d[2] & 0xF0) === 0x10 && d[3] === 0x7F && d[4] === 0x1C && d[5] === 0x0C)) return;
+  const [ah,am,al] = [d[6],d[7],d[8]], v = Array.from(d.slice(9,-1)), r = 'SysEx ' + hex([ah,am,al]);
+  if (ah === 0x30 && am === 0x40){
+    if (al === 0x76 && v.length >= 2){ const b = v[0]*128 + v[1]; $('bpm').textContent = b; sysTempoAt = performance.now(); return show('PROJET','Tempo', b + ' BPM', (b-5)/(300-5)*100, 0, r); }
+    if (al === 0x7C && v.length >= 2){ const s = v[0]*128 + v[1] - 128; $('swing').textContent = (s > 0 ? '+' : '') + s; return show('PROJET','Swing', (s > 0 ? '+' : s < 0 ? '−' : '') + Math.abs(s), (s+58)/116*100, 1, r); }
+    if (al === 0x66) return show('PROJET','Volume du projet', v[0], v[0]/127*100, 0, r);
+    if (al === 0x68) return show('PROJET','Solo', v[0] ? TR[v[0]-1] : 'Off', null, 0, r);
+  }
+  if (ah === 0x00 && am === 0x00 && al <= 1) return show('PROJET', al ? 'Volume casque' : 'Volume général', v[0], v[0]/127*100, 0, r);
+  if (ah === 0x30 && am >= 0x50 && am <= 0x5A){
+    const i = am - 0x50;
+    if (al === 0x00){ setVol(i, v[0]); return show(i,'Volume', v[0], v[0]/127*100, 0, r); }
+    if (al === 0x29){ setMute(i, v[0] > 0); return show(i,'Mute', v[0] ? 'On' : 'Off', null, 0, r); }
+    if (al === 0x0F){ $('pat').textContent = TR[i] + ' · ' + (v[0]+1); return show(i,'Pattern', v[0]+1, null, 0, r); }
+  }
+}
+
+/* ---------- Routeur MIDI ---------- */
+const logL = [];
+function log(d){ logL.unshift(hex(d)); if (logL.length > 60) logL.pop(); if ($('log').closest('details').open) $('log').textContent = logL.join('\n'); }
+function handle(d, t){
+  const s = d[0];
+  if (s === 0xF8) return clock(t);
+  if (s === 0xFE) return;
+  log(d);
+  if (s === 0xFA || s === 0xFB) return transport(true);
+  if (s === 0xFC) return transport(false);
+  if (s === 0xF0) return sysex(d);
+  const type = s & 0xF0, i = s & 0x0F;
+  if (i > 10) return;
+  if (type === 0x90 && d[2] > 0) return hit(i);
+  if (type === 0xB0){
+    const cc = d[1], v = d[2];
+    if (cc === 0){ st[i].msb = v; return; }
+    if (cc === 32){ st[i].lsb = v; return; }
+    const p = P[cc];
+    if (!p) return show(i, 'CC ' + cc, v, v/127*100, 0, 'Canal ' + (i+1) + ' · CC ' + cc + ' (non répertorié)');
+    if (cc === 7) setVol(i, v);
+    if (cc === 23) setMute(i, v >= 64);
+    const txt = p.f ? p.f(v) : v;
+    return show(p.master ? 'MASTER' : i, p.n, txt,(v-p.min)/(p.max-p.min)*100, p.bi, 'Canal ' + (i+1) + ' · CC ' + cc + ' = ' + v + (p.u ? ' · ' + p.u : ''));
+  }
+  if (type === 0xC0){
+    const {msb, lsb} = st[i], pc = d[1];
+    let lab = 'Son', num = pc + 1;
+    if (msb === 63 && lsb != null && lsb < 32) num = lsb*128 + pc + 1;
+    else if (msb === 63 && lsb >= 32 && lsb < 48) lab = 'Son utilisateur ' + (lsb-31);
+    else if (msb === 64) lab = 'Son du projet';
+    st[i].sound = num; $('ts'+i).textContent = '#' + num;
+    return show(i, lab, '#' + num, null, 0, 'Canal ' + (i+1) + ' · Bank ' + (msb ?? '–') + '/' + (lsb ?? '–') + ' · Program ' + pc);
+  }
+}
+$('log').closest('details').addEventListener('toggle', () => $('log').textContent = logL.join('\n'));
+
+/* ---------- Web MIDI ---------- */
+const msg = t => $('msg').textContent = t;
+const diag = t => $('diag').textContent = t;
+let access = null, live = [], rx = 0, sig = null, checkT;
+const save = (k,v) => { try { localStorage.setItem(k,v); } catch(e){} };
+const load = k => { try { return localStorage.getItem(k); } catch(e){ return null; } };
+const inFrame = (() => { try { return window.self !== window.top; } catch(e){ return true; } })();
+const UA = navigator.userAgent;
+const isFirefox = /Firefox\//.test(UA), isSafari = /Safari\//.test(UA) && !/Chrome|Chromium|Edg\//.test(UA);
+const FRAME_MSG = 'Cette page s’affiche dans un cadre (aperçu claude.ai) qui bloque l’accès MIDI. Sur téléphone, ouvre-la via http://localhost:8080/seqtrak-ecran.html (serveur local Termux) ; sur ordinateur, ouvre le fichier directement dans Chrome ou Edge.';
+const LOCAL_MSG = 'Chrome bloque le MIDI et le Bluetooth sur un fichier ouvert directement depuis le téléphone. Ouvre l’appli installée, ou la page depuis son adresse https://.';
+
+function fillPorts(){
+  const ins = [...access.inputs.values()];
+  const s = ins.map(p => p.id + p.state).join('|');
+  if (s === sig) return; sig = s;
+  const sel = $('port'), prev = sel.value || load('stPort') || '';
+  sel.innerHTML = '<option value="*">Toutes les entrées</option>' + ins.map(p => `<option value="${p.id}">${p.name.replace(/[<>&"]/g,'')}</option>`).join('');
+  const seq = ins.find(p => /seqtrak/i.test(p.name));
+  sel.value = seq ? seq.id : (ins.some(p => p.id === prev) ? prev : '*');
+  if (!ins.length){
+    $('dot').className = 'dot';
+    diag('Entrées MIDI détectées : aucune.');
+    msg('Le navigateur a bien accès au MIDI, mais ne voit aucun appareil. Vérifie : 1) le câble USB-C transmet les données (pas un câble de charge seule) ; 2) le SEQTRAK est allumé avec plus de 30 % de batterie ; 3) aucun autre logiciel n’utilise le SEQTRAK (sous Windows, un seul programme à la fois : ferme l’appli SEQTRAK, ton DAW…). Puis clique sur Reconnecter.');
+    return;
+  }
+  diag('Entrées MIDI détectées : ' + ins.map(p => p.name).join(', ') + (seq ? '' : ' (aucune ne s’appelle SEQTRAK)'));
+  listen();
+}
+async function listen(){
+  live.forEach(p => p.onmidimessage = null); live = [];
+  const id = $('port').value; save('stPort', id);
+  msg('');
+  for (const p of access.inputs.values()){
+    if (id !== '*' && p.id !== id) continue;
+    try { await p.open(); }
+    catch(e){ msg('Impossible d’ouvrir « ' + p.name + ' » : il est sans doute déjà utilisé par un autre logiciel (appli SEQTRAK, DAW…). Ferme-le, puis clique sur Reconnecter. [' + e.name + ']'); continue; }
+    p.onmidimessage = e => { rx++; handle(e.data, e.timeStamp); };
+    live.push(p);
+  }
+  $('dot').className = 'dot' + (live.length ? ' ok' : '');
+  if (!live.length) return;
+  identify();
+  rx = 0; clearTimeout(checkT);
+  checkT = setTimeout(() => {
+    if (!rx) msg('Connecté à « ' + live.map(p => p.name).join(', ') + ' », mais rien n’est reçu pour l’instant. Tourne un encodeur ou lance la lecture. Si rien ne bouge : dans l’appli SEQTRAK, active les filtres de sortie MIDI (Control Change, Program Change, System Exclusive, MIDI Clock Out) et choisis la sortie USB.');
+  }, 5000);
+}
+setInterval(() => { if (live.length) $('rx').textContent = '· ' + rx + ' messages reçus'; }, 500);
+function identify(){
+  for (const o of access.outputs.values()) if (/seqtrak/i.test(o.name)) { try { o.send([0xF0,0x7E,0x7F,0x06,0x01,0xF7]); } catch(e){} }
+}
+function explain(e){
+  if (inFrame) return FRAME_MSG;
+  if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError'))
+    return 'Le navigateur a refusé l’accès MIDI [' + e.name + ']. Clique sur l’icône à gauche de la barre d’adresse → Paramètres du site → « Contrôler et reprogrammer des appareils MIDI » : Autoriser. Puis recharge la page et clique sur Connecter.';
+  return 'Accès MIDI impossible [' + (e ? e.name + ' : ' + e.message : 'inconnu') + ']. Essaie dans Chrome ou Edge à jour.';
+}
+async function connect(){
+  if (!navigator.requestMIDIAccess){
+    msg(inFrame ? FRAME_MSG : !window.isSecureContext ? LOCAL_MSG : isSafari ? 'Safari (Mac, iPhone, iPad) ne gère pas le Web MIDI. Ouvre ce fichier dans Chrome ou Edge.' : 'Ce navigateur ne gère pas le Web MIDI. Ouvre ce fichier dans Chrome ou Edge.');
+    return;
+  }
+  if (isFirefox && location.protocol === 'file:'){ msg('Firefox n’autorise pas le MIDI pour un fichier ouvert depuis le disque. Ouvre-le dans Chrome ou Edge.'); return; }
+  msg('Demande d’accès MIDI… accepte la fenêtre d’autorisation du navigateur si elle apparaît.');
+  try { access = await navigator.requestMIDIAccess({sysex:true}); }
+  catch(e){
+    try { access = await navigator.requestMIDIAccess(); }
+    catch(e2){ msg(explain(e2)); return; }
+  }
+  sig = null;
+  access.onstatechange = fillPorts; fillPorts();
+  $('connect').textContent = 'Reconnecter (USB)';
+}
+$('connect').addEventListener('click', connect);
+$('port').addEventListener('change', () => access && listen());
+/* ---------- Bluetooth MIDI (Web Bluetooth, format BLE-MIDI) ---------- */
+const BLE_SVC = '03b80e5a-ede8-4b33-a751-6ce34ec4c700', BLE_CHR = '7772e5db-3868-4112-a1a9-f2669d106bf3';
+let bleSx = null, bleRs = 0, bleDev = null;
+function bleEmit(m){ rx++; handle(Uint8Array.from(m), performance.now()); }
+function bleParse(p){
+  let i = 1;
+  while (i < p.length){
+    let b = p[i];
+    if (bleSx && !(b & 0x80)){ bleSx.push(b); i++; continue; }
+    if (b & 0x80){
+      i++; if (i >= p.length) break;
+      b = p[i];
+      if (b & 0x80){
+        if (b === 0xF7){ if (bleSx){ bleSx.push(0xF7); bleEmit(bleSx); bleSx = null; } i++; continue; }
+        if (b === 0xF0){ bleSx = [0xF0]; i++; continue; }
+        if (b >= 0xF8){ bleEmit([b]); i++; continue; }
+        if (b >= 0xF1){ const n = b === 0xF2 ? 2 : (b === 0xF1 || b === 0xF3) ? 1 : 0; bleEmit(Array.from(p.slice(i, i+1+n))); i += 1+n; bleRs = 0; continue; }
+        bleRs = b; i++;
+      }
+    }
+    if (!bleRs){ i++; continue; }
+    const t = bleRs & 0xF0, n = (t === 0xC0 || t === 0xD0) ? 1 : 2;
+    if (i + n > p.length) break;
+    bleEmit([bleRs, ...p.slice(i, i+n)]); i += n;
+  }
+}
+async function connectBle(){
+  if (inFrame){ msg(FRAME_MSG); return; }
+  if (!window.isSecureContext){ msg(LOCAL_MSG); return; }
+  if (!navigator.bluetooth){ msg('Le Bluetooth web n’est pas disponible ici. Il faut Chrome (Android, Windows, Mac) et une page en https://.'); return; }
+  try {
+    msg('Choisis le SEQTRAK dans la liste. Il doit être en mode Bluetooth MIDI : maintiens ALL et appuie sur SWING jusqu’à ce que l’indicateur s’allume en blanc.');
+    bleDev = await navigator.bluetooth.requestDevice({filters:[{services:[BLE_SVC]},{namePrefix:'SEQTRAK'}], optionalServices:[BLE_SVC]});
+    msg('Connexion à ' + (bleDev.name || 'l’appareil') + '…');
+    const srv = await bleDev.gatt.connect();
+    const chr = await (await srv.getPrimaryService(BLE_SVC)).getCharacteristic(BLE_CHR);
+    chr.addEventListener('characteristicvaluechanged', e => { const v = e.target.value; bleParse(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); });
+    await chr.startNotifications();
+    bleDev.addEventListener('gattserverdisconnected', () => { $('dot').className = 'dot'; diag('Bluetooth déconnecté.'); live = []; });
+    live = [{name: bleDev.name || 'SEQTRAK (Bluetooth)'}];
+    $('dot').className = 'dot ok'; msg(''); diag('Connecté en Bluetooth : ' + live[0].name);
+    try { await chr.writeValueWithoutResponse(Uint8Array.from([0x80,0x80,0xF0,0x7E,0x7F,0x06,0x01,0x80,0xF7])); } catch(e){}
+    rx = 0; clearTimeout(checkT);
+    checkT = setTimeout(() => { if (!rx) msg('Connecté en Bluetooth, mais rien n’est reçu pour l’instant. Tourne un encodeur ou lance la lecture. Si rien ne bouge, vérifie les filtres de sortie MIDI dans l’appli SEQTRAK (Bluetooth activé).'); }, 5000);
+  } catch(e){
+    if (e.name === 'NotFoundError') msg('Aucun appareil choisi. Si le SEQTRAK n’apparaît pas : active le Bluetooth et la localisation du téléphone, autorise Chrome à accéder aux « Appareils à proximité », et ne l’appaire pas dans les réglages Bluetooth d’Android.');
+    else msg('Connexion Bluetooth impossible [' + e.name + ' : ' + e.message + ']');
+  }
+}
+$('ble').addEventListener('click', connectBle);
+
+/* ---------- Plein écran + écran allumé ---------- */
+$('fs').addEventListener('click', async () => {
+  try { document.fullscreenElement ? await document.exitFullscreen() : await document.documentElement.requestFullscreen(); } catch(e){}
+  try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch(e){}
+});
+
+/* ---------- Démo (sans SEQTRAK) ---------- */
+let demoT = null, step = 0, gest = null, vt = 0;
+const CCS = [74,71,73,75,91,94,10,25,20,21,7,117,118,102,107,27];
+function demoTick(){
+  const now = performance.now();
+  handle([0xF8], vt += 60000/120/24);
+  if (step % 6 === 0){ const s = step/6; [0,4].concat(s%4===2?[1]:[], s%8===5?[7]:[], s%3===0?[9]:[]).forEach(i => handle([0x90|i, 60, 100], now)); }
+  if (step % 72 === 0 && !gest){
+    const cc = CCS[Math.floor(Math.random()*CCS.length)];
+    let ch = Math.floor(Math.random()*11);
+    if (cc === 25) ch = Math.floor(Math.random()*7);
+    if (cc === 117 || cc === 118) ch = 9;
+    if (cc === 27) ch = 7 + Math.floor(Math.random()*3);
+    const p = P[cc], a = p.min + Math.floor(Math.random()*(p.max-p.min+1)), b = p.min + Math.floor(Math.random()*(p.max-p.min+1));
+    gest = {cc, ch, a, b, k:0};
+  }
+  if (gest && step % 2 === 0){
+    const v = Math.round(gest.a + (gest.b - gest.a) * gest.k/14);
+    handle([0xB0|gest.ch, gest.cc, v], now);
+    if (++gest.k > 14) gest = null;
+  }
+  if (step === 300) handle([0xF0,0x43,0x10,0x7F,0x1C,0x0C,0x30,0x40,0x7C,0x01,0x0C,0xF7], now);
+  if (step === 600){ handle([0xB0|8,0,63],now); handle([0xB0|8,32,2],now); handle([0xC0|8,17],now); }
+  step = (step + 1) % 900;
+}
+$('demo').addEventListener('click', () => {
+  if (demoT){ clearInterval(demoT); demoT = null; $('demo').classList.remove('on'); transport(false); $('dot').className = 'dot' + (live.length ? ' ok' : ''); return; }
+  st.forEach((_,i) => setVol(i, 80 + Math.floor(Math.random()*40)));
+  setMute(5, true); $('pat').textContent = 'SYNTH 1 · 2';
+  handle([0xFA], performance.now()); step = 0; vt = performance.now();
+  demoT = setInterval(demoTick, 60000/120/24);
+  $('demo').classList.add('on'); $('dot').className = 'dot demo';
+});
+
+/* ---------- Appli installable (PWA) ---------- */
+if ('serviceWorker' in navigator && window.isSecureContext && !inFrame) navigator.serviceWorker.register('sw.js').catch(() => {});
+let instEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instEvt = e; $('install').hidden = false; });
+$('install').addEventListener('click', async () => { if (!instEvt) return; instEvt.prompt(); await instEvt.userChoice.catch(() => {}); instEvt = null; $('install').hidden = true; });
+window.addEventListener('appinstalled', () => { $('install').hidden = true; });
+
+if (inFrame) msg(FRAME_MSG + ' (Le bouton Démo fonctionne ici.)');
+else if (!window.isSecureContext) msg(LOCAL_MSG + ' (Le bouton Démo fonctionne quand même.)');
+else if (!navigator.requestMIDIAccess) msg('Web MIDI n’est pas disponible dans ce navigateur : le bouton Démo fonctionne, mais pour le SEQTRAK ouvre la page dans Chrome ou Edge.');
+}
+</script>
+</body>
+</html>
