@@ -40,9 +40,16 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--or);outline-of
 .pname{font:600 clamp(30px,6vw,72px)/1.05 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;text-wrap:balance}
 .pval{padding-bottom:.06em;font:600 clamp(80px,19vw,230px)/.95 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;color:var(--or);transition:opacity .6s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pval.long{font-size:clamp(40px,8.5vw,120px);line-height:1.02;white-space:normal;text-wrap:balance;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
-.fig-algo{height:clamp(120px,22vh,210px);max-width:460px;display:flex;flex-direction:column;gap:6px}
+.fig-algo{display:flex;flex-direction:column;gap:6px;max-width:1100px}
 .fig-algo[hidden]{display:none}
-.fig-algo svg{flex:1;min-height:0;width:100%;font-family:Inter,system-ui,sans-serif}
+.alg{height:clamp(120px,22vh,210px);max-width:460px}
+.alg svg{width:100%;height:100%;font-family:Inter,system-ui,sans-serif}
+.pg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.pg div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;gap:4px;align-content:start}
+.pg small{color:var(--mute);font-size:13px}
+.pg b{font:600 clamp(18px,2.6vw,26px)/1.1 "Barlow Condensed","Roboto Condensed","sans-serif-condensed",sans-serif}
+.pg span{color:var(--or);font:600 clamp(20px,3.2vw,32px)/1.1 "Barlow Condensed","Roboto Condensed","sans-serif-condensed",sans-serif;overflow-wrap:anywhere}
+@media(max-width:600px){.pg{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .leg{font-size:13px;color:var(--mute);display:flex;align-items:center;gap:6px}
 .leg span{width:12px;height:12px;display:inline-block;background:var(--or);border-radius:2px}
 .leg .mod{background:#3a3e45;border-radius:50%;margin-left:10px}
@@ -176,8 +183,29 @@ function algoSVG(i){
   const nodes = a.n.map(([o]) => { const [x,y] = pos[o], car = a.c.includes(o);
     return (car ? `<rect x="${x-h}" y="${y-h}" width="${2*h}" height="${2*h}" rx="4" fill="#ff6a1a"/>` : `<circle cx="${x}" cy="${y}" r="${h}" fill="#3a3e45"/>`)
       + `<text x="${x}" y="${y+7}" text-anchor="middle" font-size="21" font-weight="600" fill="${car ? '#111' : '#f3efe8'}">${o}</text>`; }).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Algorithme ${i+1}">${lines}${nodes}</svg>`
+  return `<div class="alg"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Algorithme ${i+1}">${lines}${nodes}</svg></div>`
     + '<div class="leg"><span class="car"></span>porteuse <span class="mod"></span>modulateur</div>';
+}
+
+/* ---------- Pages des paramètres de son (4 encodeurs par page) ---------- */
+const P1D = [['Son','snd'],['Pitch',25],['Pan',10],['Volume',7]], P1S = [['Son','snd'],['Mono / Poly / Accord',26],['Pan',10],['Volume',7]];
+const P2 = [['Attaque',73],['Decay / Release',75],['Filtre · Cutoff',74],['Filtre · Résonance',71]];
+const P3 = [['Envoi Reverb',91],['Envoi Delay',94],['EQ · Aigus',20],['EQ · Graves',21]];
+const P4S = [['Portamento',5],['Arpège · Type',27],['Arpège · Gate',28],['Arpège · Vitesse',29]];
+const PAGES = {
+  drum: [P1D, P2, P3, P4S],   // la 4e page n'existe que pour les sons Drum de type Synth
+  synth: [P1S, P2, P3, P4S],
+  dx: [P1S, P2, P3, P4S, [['FM · Algorithme',116],['FM · Quantité de mod.',117],['FM · Fréq. modulateur',118],['FM · Feedback',119]]],
+  smp: [P1D, P2, P3, [['Start Point'],['End Point'],['Loop On/Off'],['Loop Length']], [['PEG Attack Level'],['PEG Attack Time'],['PEG Decay Level'],['PEG Decay Time']]],
+};
+const kind = i => i <= 6 ? 'drum' : i <= 8 ? 'synth' : i === 9 ? 'dx' : 'smp';
+const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function pageHTML(i, n){
+  const pg = PAGES[kind(i)][n]; if (!pg) return '';
+  return '<div class="pg">' + pg.map(([lab, k], j) => {
+    const val = k === 'snd' ? (st[i].name || (st[i].sound ? '#' + st[i].sound : '—')) : k != null && st[i].v && st[i].v[k] != null ? st[i].v[k] : '—';
+    return `<div><small>Encodeur ${j+1}</small><b>${esc(lab)}</b><span>${esc(val)}</span></div>`;
+  }).join('') + '</div>';
 }
 
 /* ---------- Pistes ---------- */
@@ -189,7 +217,7 @@ const ledT = [];
 function hit(i){ const l = $('led'+i); l.classList.add('hit'); clearTimeout(ledT[i]); ledT[i] = setTimeout(() => l.classList.remove('hit'), 90); }
 function setVol(i,v){ st[i].vol = v; $('vb'+i).style.height = (v/127*100) + '%'; $('tv'+i).textContent = v; }
 function setMute(i,m){ st[i].mute = m; $('tk'+i).classList.toggle('muted', m); }
-let actI = -1;
+let actI = -1, selTrack = 0;
 function activate(i){ if (actI >= 0) $('tk'+actI).classList.remove('act'); actI = i; if (i >= 0) $('tk'+i).classList.add('act'); }
 
 /* ---------- Grand afficheur ---------- */
@@ -239,9 +267,15 @@ function sysex(d){
     if (al === 0x68) return show('PROJET','Solo', v[0] ? TR[v[0]-1] : 'Off', null, 0, r);
   }
   // Messages d'interface (non documentés, observés sur l'appareil) : 01 10 27 = piste sélectionnée
+  // 01 10 18 = appui sur SOUND (0D) / relâché (00) ; 01 1x 30 = page des paramètres de son (0 = page 1)
   if (ah === 0x01 && am === 0x10){
-    if (al === 0x27 && v[0] <= 10){ const i = v[0]; return show(i, 'Piste sélectionnée', st[i].name || TR[i], null, 0, r + ' = ' + hex(v) + (st[i].sound ? ' · son n° ' + st[i].sound : '')); }
+    if (al === 0x27 && v[0] <= 10){ const i = selTrack = v[0]; return show(i, 'Piste sélectionnée', st[i].name || TR[i], null, 0, r + ' = ' + hex(v) + (st[i].sound ? ' · son n° ' + st[i].sound : '')); }
+    if (al === 0x18 && v[0]){ const i = selTrack; return show(i, 'Son', st[i].name || (st[i].sound ? '#' + st[i].sound : 'Son inconnu pour l’instant'), null, 0, r + ' = ' + hex(v) + (st[i].sound ? ' · son n° ' + st[i].sound : ' · change de son une fois pour que l’écran l’apprenne')); }
     return;
+  }
+  if (ah === 0x01 && (am & 0xF0) === 0x10 && al === 0x30){
+    const i = selTrack, n = v[0], tot = kind(i) === 'drum' ? (n >= 3 ? 4 : 3) : PAGES[kind(i)].length;
+    return show(i, 'Paramètres de son', 'Page ' + (n+1) + '/' + tot, null, 0, r + ' = ' + hex(v), pageHTML(i, n));
   }
   if (ah === 0x48 && am === 0x09 && al === 0x00) return show(9, 'FM · Algorithme', 'Algo ' + (Math.min(11,v[0])+1), null, 0, r, algoSVG(Math.min(11,v[0])));
   if (ah === 0x31 && (am & 0xF0) === 0x50 && (am & 0x0F) <= 10){
@@ -261,7 +295,7 @@ function sysex(d){
 /* ---------- Routeur MIDI ---------- */
 const logL = [];
 const NOTE = n => ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][n%12] + (Math.floor(n/12) - 2);
-const SXN = {'304076':'Tempo','30407C':'Swing','304066':'Volume projet','304068':'Solo','000000':'Volume général','000001':'Volume casque','480900':'Algorithme FM','011027':'Piste sélectionnée','011018':'Interface · encodeur SOUND ?'};
+const SXN = {'304076':'Tempo','30407C':'Swing','304066':'Volume projet','304068':'Solo','000000':'Volume général','000001':'Volume casque','480900':'Algorithme FM','011027':'Piste sélectionnée','011018':'Appui sur SOUND (0D) / relâché (00)'};
 function describe(d){
   const s = d[0], t = s & 0xF0, c = 'Canal ' + ((s & 15) + 1);
   if (s === 0xFA) return 'Start'; if (s === 0xFB) return 'Continue'; if (s === 0xFC) return 'Stop';
@@ -271,7 +305,8 @@ function describe(d){
       if (!n && d[6] === 0x30 && d[7] >= 0x50 && d[7] <= 0x5A) n = TR[d[7]-0x50] + ' · ' + ({0:'Volume',0x29:'Mute',0x0F:'Pattern'}[d[8]] || 'paramètre de piste');
       if (!n && d[6] === 0x31 && (d[7] & 0xF0) === 0x50) n = TR[d[7] & 15] + ' · ' + ({0:'Arpège type',8:'Arpège vitesse'}[d[8]] || 'arpège');
       if (!n && d[6] === 0x31) n = 'Son de la piste ' + ((d[7] & 15) + 1);
-      if (!n && d[6] === 0x01 && d[7] === 0x10) n = 'Interface, à identifier';
+      if (!n && d[6] === 0x01 && (d[7] & 0xF0) === 0x10 && d[8] === 0x30) n = 'Page des paramètres de son';
+      if (!n && d[6] === 0x01) n = 'Interface, à identifier';
       return 'SysEx ' + hex([d[6],d[7],d[8]]) + ' = ' + hex(d.slice(9,-1)) + (n ? ' (' + n + ')' : ' (inconnu)');
     }
     if (d[1] === 0x7E) return 'SysEx universel';
@@ -312,6 +347,7 @@ function handle(d, t){
     if (cc === 7) setVol(i, v);
     if (cc === 23) setMute(i, v >= 64);
     const txt = p.f ? p.f(v) : v;
+    if (!p.master) (st[i].v ||= {})[cc] = txt;
     const extra = p.x ? p.x(v) : p.u || '';
     return show(p.master ? 'MASTER' : i, p.n, txt, p.fig ? null : (v-p.min)/(p.max-p.min)*100, p.bi, 'Canal ' + (i+1) + ' · CC ' + cc + ' = ' + v + (extra ? ' · ' + extra : ''), p.fig ? p.fig(v) : null);
   }
