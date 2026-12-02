@@ -378,10 +378,18 @@ async function connectBle(){
 }
 $('ble').addEventListener('click', connectBle);
 
-/* ---------- Plein écran + écran allumé ---------- */
+/* ---------- Plein écran + écran toujours allumé ---------- */
+let wake = null;
+async function keepAwake(){
+  if (wake || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+  try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch(e){}
+}
+// Android exige un geste de l'utilisateur la première fois, puis on redemande à chaque retour dans l'appli.
+document.addEventListener('pointerdown', keepAwake);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+keepAwake();
 $('fs').addEventListener('click', async () => {
   try { document.fullscreenElement ? await document.exitFullscreen() : await document.documentElement.requestFullscreen(); } catch(e){}
-  try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch(e){}
 });
 
 /* ---------- Démo (sans SEQTRAK) ---------- */
