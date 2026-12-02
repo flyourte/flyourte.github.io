@@ -238,6 +238,11 @@ function sysex(d){
     if (al === 0x66) return show('PROJET','Volume du projet', v[0], v[0]/127*100, 0, r);
     if (al === 0x68) return show('PROJET','Solo', v[0] ? TR[v[0]-1] : 'Off', null, 0, r);
   }
+  // Messages d'interface (non documentés, observés sur l'appareil) : 01 10 27 = piste sélectionnée
+  if (ah === 0x01 && am === 0x10){
+    if (al === 0x27 && v[0] <= 10){ const i = v[0]; return show(i, 'Piste sélectionnée', st[i].name || TR[i], null, 0, r + ' = ' + hex(v) + (st[i].sound ? ' · son n° ' + st[i].sound : '')); }
+    return;
+  }
   if (ah === 0x48 && am === 0x09 && al === 0x00) return show(9, 'FM · Algorithme', 'Algo ' + (Math.min(11,v[0])+1), null, 0, r, algoSVG(Math.min(11,v[0])));
   if (ah === 0x31 && (am & 0xF0) === 0x50 && (am & 0x0F) <= 10){
     const i = am & 0x0F;
@@ -256,7 +261,7 @@ function sysex(d){
 /* ---------- Routeur MIDI ---------- */
 const logL = [];
 const NOTE = n => ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][n%12] + (Math.floor(n/12) - 2);
-const SXN = {'304076':'Tempo','30407C':'Swing','304066':'Volume projet','304068':'Solo','000000':'Volume général','000001':'Volume casque','480900':'Algorithme FM'};
+const SXN = {'304076':'Tempo','30407C':'Swing','304066':'Volume projet','304068':'Solo','000000':'Volume général','000001':'Volume casque','480900':'Algorithme FM','011027':'Piste sélectionnée','011018':'Interface · encodeur SOUND ?'};
 function describe(d){
   const s = d[0], t = s & 0xF0, c = 'Canal ' + ((s & 15) + 1);
   if (s === 0xFA) return 'Start'; if (s === 0xFB) return 'Continue'; if (s === 0xFC) return 'Stop';
@@ -266,6 +271,7 @@ function describe(d){
       if (!n && d[6] === 0x30 && d[7] >= 0x50 && d[7] <= 0x5A) n = TR[d[7]-0x50] + ' · ' + ({0:'Volume',0x29:'Mute',0x0F:'Pattern'}[d[8]] || 'paramètre de piste');
       if (!n && d[6] === 0x31 && (d[7] & 0xF0) === 0x50) n = TR[d[7] & 15] + ' · ' + ({0:'Arpège type',8:'Arpège vitesse'}[d[8]] || 'arpège');
       if (!n && d[6] === 0x31) n = 'Son de la piste ' + ((d[7] & 15) + 1);
+      if (!n && d[6] === 0x01 && d[7] === 0x10) n = 'Interface, à identifier';
       return 'SysEx ' + hex([d[6],d[7],d[8]]) + ' = ' + hex(d.slice(9,-1)) + (n ? ' (' + n + ')' : ' (inconnu)');
     }
     if (d[1] === 0x7E) return 'SysEx universel';
@@ -322,7 +328,7 @@ function handle(d, t){
     else if (msb === 62 && lsb != null && lsb < 4){ trk = 10; num = lsb*128 + pc + 1; name = SMP[num-1] || null; lab = 'Son Sampler'; sub = 'Pad ' + (i+1); }
     else if (msb === 62 && lsb >= 4 && lsb < 12){ trk = 10; lab = 'Sample utilisateur ' + (lsb-3); sub = 'Pad ' + (i+1); }
     else if (msb === 64){ lab = 'Projet'; }
-    st[trk].sound = num; $('ts'+trk).textContent = '#' + num; $('ts'+trk).title = name || '';
+    st[trk].sound = num; st[trk].name = name; $('ts'+trk).textContent = '#' + num; $('ts'+trk).title = name || '';
     show(trk, lab + ' · n° ' + num, name || '#' + num, null, 0, raw);
     if (sub && i !== trk) $('fSub').textContent = 'Piste ' + (trk+1) + ' · ' + sub;
     return;
