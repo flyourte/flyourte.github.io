@@ -223,6 +223,7 @@ function activate(i){ if (actI >= 0) $('tk'+actI).classList.remove('act'); actI 
 /* ---------- Grand afficheur ---------- */
 let idleT;
 function show(trk, name, txt, pct, bi, raw, fig){
+  view = null;
   const chip = $('fTrack');
   if (typeof trk === 'number'){ chip.textContent = TR[trk]; chip.style.background = COL[trk]; $('fSub').textContent = 'Piste ' + (trk+1); activate(trk); }
   else { chip.textContent = trk; chip.style.background = '#d9d4cc'; $('fSub').textContent = trk === 'MASTER' ? 'Effets master' : 'Projet'; activate(-1); }
@@ -256,15 +257,80 @@ const transport = p => $('tr').textContent = p ? '▶ Lecture' : '■ Stop';
 
 /* ---------- SysEx Yamaha : F0 43 1n 7F 1C 0C ah am al dd… F7 ---------- */
 const hex = a => Array.from(a, b => b.toString(16).padStart(2,'0').toUpperCase()).join(' ');
+
+/* ---------- Demandes au SEQTRAK : Parameter Request (F0 43 3n …) et Bulk Request (F0 43 2n …) ---------- */
+let bleChr = null, bleQ = [], bleBusy = false;
+async function blePump(){
+  if (bleBusy) return; bleBusy = true;
+  while (bleQ.length && bleChr){
+    const pkt = bleQ.shift();
+    try { await bleChr.writeValueWithoutResponse(pkt); } catch(e){ try { await bleChr.writeValue(pkt); } catch(e2){} }
+    await new Promise(r => setTimeout(r, 15));
+  }
+  bleBusy = false;
+}
+function sendMidi(b){
+  if (bleChr){
+    const t = Math.floor(performance.now()) & 0x1FFF, h = 0x80 | (t >> 7), ts = 0x80 | (t & 0x7F);
+    bleQ.push(Uint8Array.from(b[0] === 0xF0 ? [h, ts, ...b.slice(0,-1), ts, 0xF7] : [h, ts, ...b])); blePump();
+  }
+  if (access) for (const o of access.outputs.values()) if (/seqtrak/i.test(o.name)) { try { o.send(b); } catch(e){} }
+  logOut(b);
+}
+const pending = {}, key3 = (a,b,c) => a*65536 + b*256 + c;
+function req(ah, am, al){ pending[key3(ah,am,al)] = performance.now(); sendMidi([0xF0,0x43,0x30,0x7F,0x1C,0x0C,ah,am,al,0xF7]); }
+function reqBulk(ah, am, al){ pending[key3(ah,am,al)] = performance.now(); sendMidi([0xF0,0x43,0x20,0x7F,0x1C,0x0C,ah,am,al,0xF7]); }
+// Piste : volume, pan, mute, pattern + nom du son (Sound Common Name, 31 0p 00)
+function askTrack(i){ [0x00,0x01,0x29,0x0F].forEach(a => req(0x30, 0x50+i, a)); reqBulk(0x31, i, 0x00); }
+function askAll(){
+  req(0x30,0x40,0x76); req(0x30,0x40,0x7C);
+  for (let i = 0; i < 11; i++){ req(0x30,0x50+i,0x00); req(0x30,0x50+i,0x29); }
+  for (let i = 0; i < 11; i++) reqBulk(0x31, i, 0x00);
+}
+// Nom du son : UTF-8 « 7-bit encoded » (1 octet de bits forts puis 7 octets), avec repli si le format diffère
+function decodeName(raw){
+  const cut = a => { const z = a.indexOf(0); return z < 0 ? a : a.slice(0, z); };
+  const dec = a => { try { return new TextDecoder('utf-8', {fatal:true}).decode(Uint8Array.from(cut(a))).trim(); } catch(e){ return null; } };
+  const unpack = rev => { const o = []; for (let k = 0; k < raw.length; k += 8){ const m = raw[k]; for (let j = 1; j < 8 && k+j < raw.length; j++) o.push(raw[k+j] | (((m >> (rev ? 7-j : j-1)) & 1) << 7)); } return o; };
+  for (const c of (raw[0] === 0 ? [unpack(0), unpack(1), raw] : [raw, unpack(0), unpack(1)])){
+    const t = dec(c); if (t && /^[^\u0000-\u001f�]+$/.test(t)) return t;
+  }
+  return null;
+}
+const panTxt = v => v === 64 ? 'C' : v < 64 ? 'L' + (64 - v) : 'R' + (v - 64);
+// Vue « piste » : rafraîchie quand les réponses arrivent
+let view = null;
+function trackHTML(i){
+  const t = st[i], cells = [['Volume', t.vol ?? '—'], ['Pan', t.pan != null ? panTxt(t.pan) : '—'], ['Mute', t.mute ? 'On' : 'Off'], ['Pattern', t.pat ?? '—']];
+  return '<div class="pg">' + cells.map(([a, b]) => `<div><b>${a}</b><span>${esc(b)}</span></div>`).join('') + '</div>';
+}
+const nameOf = i => st[i].name || (st[i].sound ? '#' + st[i].sound : null);
+function showTrack(i, title, raw){ show(i, title, nameOf(i) || TR[i], null, 0, raw, trackHTML(i)); view = {i, mode:'track'}; }
+function refreshView(){
+  if (!view) return;
+  const i = view.i, n = nameOf(i) || (view.mode === 'track' ? TR[i] : null);
+  if (n){ $('fVal').textContent = n; $('fVal').classList.toggle('long', n.length > 7); }
+  if (view.mode === 'track') $('fig').innerHTML = trackHTML(i);
+}
 function sysex(d){
   if (d[1] === 0x7E && d[3] === 0x06 && d[4] === 0x02 && d[5] === 0x43){ msg(''); $('fSub').textContent = 'SEQTRAK identifié'; return; }
+  // Bulk dump : F0 43 0n 7F 1C bh bl 0C ah am al données… somme F7
+  if (d[1] === 0x43 && (d[2] & 0xF0) === 0x00 && d[3] === 0x7F && d[4] === 0x1C && d[7] === 0x0C && d.length > 13){
+    const [ah,am,al] = [d[8],d[9],d[10]]; delete pending[key3(ah,am,al)];
+    if (ah === 0x31 && am <= 10 && al === 0x00){ const n = decodeName(Array.from(d.slice(11,-2))); if (n){ st[am].name = n; $('ts'+am).title = n; refreshView(); } }
+    return;
+  }
   if (!(d[1] === 0x43 && (d[2] & 0xF0) === 0x10 && d[3] === 0x7F && d[4] === 0x1C && d[5] === 0x0C)) return;
   const [ah,am,al] = [d[6],d[7],d[8]], v = Array.from(d.slice(9,-1)), r = 'SysEx ' + hex([ah,am,al]);
+  // Réponse à une demande de l'écran : on met à jour sans changer l'affichage
+  const k = key3(ah,am,al), quiet = pending[k] != null && performance.now() - pending[k] < 4000;
+  if (quiet) delete pending[k];
+  const out = quiet ? refreshView : show;
   if (ah === 0x30 && am === 0x40){
-    if (al === 0x76 && v.length >= 2){ const b = v[0]*128 + v[1]; $('bpm').textContent = b; sysTempoAt = performance.now(); return show('PROJET','Tempo', b + ' BPM', (b-5)/(300-5)*100, 0, r); }
-    if (al === 0x7C && v.length >= 2){ const s = v[0]*128 + v[1] - 128; $('swing').textContent = (s > 0 ? '+' : '') + s; return show('PROJET','Swing', (s > 0 ? '+' : s < 0 ? '−' : '') + Math.abs(s), (s+58)/116*100, 1, r); }
-    if (al === 0x66) return show('PROJET','Volume du projet', v[0], v[0]/127*100, 0, r);
-    if (al === 0x68) return show('PROJET','Solo', v[0] ? TR[v[0]-1] : 'Off', null, 0, r);
+    if (al === 0x76 && v.length >= 2){ const b = v[0]*128 + v[1]; $('bpm').textContent = b; sysTempoAt = performance.now(); return out('PROJET','Tempo', b + ' BPM', (b-5)/(300-5)*100, 0, r); }
+    if (al === 0x7C && v.length >= 2){ const s = v[0]*128 + v[1] - 128; $('swing').textContent = (s > 0 ? '+' : '') + s; return out('PROJET','Swing', (s > 0 ? '+' : s < 0 ? '−' : '') + Math.abs(s), (s+58)/116*100, 1, r); }
+    if (al === 0x66) return out('PROJET','Volume du projet', v[0], v[0]/127*100, 0, r);
+    if (al === 0x68) return out('PROJET','Solo', v[0] ? TR[v[0]-1] : 'Off', null, 0, r);
   }
   // Messages d'interface (non documentés, observés sur l'appareil) : 01 10 27 = piste sélectionnée
   // Messages d'interface (non documentés, observés sur l'appareil). Adresse 01 1p xx, p = piste (0 = KICK … 10 = SAMPLER)
@@ -277,10 +343,11 @@ function sysex(d){
       const i = selTrack = pt, n = v[0], tot = kind(i) === 'drum' ? (n >= 3 ? 4 : 3) : PAGES[kind(i)].length;
       return show(i, 'Paramètres de son', 'Page ' + (n+1) + '/' + tot, null, 0, r + ' = ' + hex(v), pageHTML(i, n));
     }
-    if (al === 0x27 && v[0] <= 10){ const i = selTrack = v[0]; return show(i, 'Piste sélectionnée', st[i].name || TR[i], null, 0, r + ' = ' + hex(v) + (st[i].sound ? ' · son n° ' + st[i].sound : '')); }
+    if (al === 0x27 && v[0] <= 10){ const i = selTrack = v[0]; showTrack(i, 'Piste sélectionnée', r + ' = ' + hex(v) + (st[i].sound ? ' · son n° ' + st[i].sound : '')); askTrack(i); return; }
     if (al === 0x18 && v[0]){
       const i = am !== 0x10 && pt <= 10 ? (selTrack = pt) : selTrack;
-      return show(i, 'Son', st[i].name || (st[i].sound ? '#' + st[i].sound : 'Son inconnu pour l’instant'), null, 0, r + ' = ' + hex(v) + (st[i].sound ? ' · son n° ' + st[i].sound : ' · change de son une fois pour que l’écran l’apprenne'));
+      show(i, 'Son', nameOf(i) || '…', null, 0, r + ' = ' + hex(v) + (st[i].sound ? ' · son n° ' + st[i].sound : '')); view = {i, mode:'name'};
+      reqBulk(0x31, i, 0x00); return;
     }
     return;
   }
@@ -290,12 +357,13 @@ function sysex(d){
     if (al === 0x00) return show(i, 'Arpège · Type', ARP[v[0]] ?? v[0], null, 0, r);
     if (al === 0x08 && ARPSPD[v[0]]) return show(i, 'Arpège · Vitesse', ARPSPD[v[0]][0], v[0]/9*100, 0, r + ' · ' + ARPSPD[v[0]][1] + ' · vitesse ' + ARPSPD[v[0]][2]);
   }
-  if (ah === 0x00 && am === 0x00 && al <= 1) return show('PROJET', al ? 'Volume casque' : 'Volume général', v[0], v[0]/127*100, 0, r);
+  if (ah === 0x00 && am === 0x00 && al <= 1) return out('PROJET', al ? 'Volume casque' : 'Volume général', v[0], v[0]/127*100, 0, r);
   if (ah === 0x30 && am >= 0x50 && am <= 0x5A){
     const i = am - 0x50;
-    if (al === 0x00){ setVol(i, v[0]); return show(i,'Volume', v[0], v[0]/127*100, 0, r); }
-    if (al === 0x29){ setMute(i, v[0] > 0); return show(i,'Mute', v[0] ? 'On' : 'Off', null, 0, r); }
-    if (al === 0x0F){ $('pat').textContent = TR[i] + ' · ' + (v[0]+1); return show(i,'Pattern', v[0]+1, null, 0, r); }
+    if (al === 0x00){ setVol(i, v[0]); return out(i,'Volume', v[0], v[0]/127*100, 0, r); }
+    if (al === 0x29){ setMute(i, v[0] > 0); return out(i,'Mute', v[0] ? 'On' : 'Off', null, 0, r); }
+    if (al === 0x0F){ st[i].pat = v[0]+1; if (!quiet) $('pat').textContent = TR[i] + ' · ' + (v[0]+1); return out(i,'Pattern', v[0]+1, null, 0, r); }
+    if (al === 0x01){ st[i].pan = v[0]; return out(i,'Pan', panTxt(v[0]), (v[0]-1)/126*100, 1, r); }
   }
 }
 
@@ -309,7 +377,7 @@ function describe(d){
   if (s === 0xF0){
     if (d[1] === 0x43 && (d[2] & 0xF0) === 0x10 && d.length > 9){
       const a = hex([d[6],d[7],d[8]]).replace(/ /g,''); let n = SXN[a];
-      if (!n && d[6] === 0x30 && d[7] >= 0x50 && d[7] <= 0x5A) n = TR[d[7]-0x50] + ' · ' + ({0:'Volume',0x29:'Mute',0x0F:'Pattern'}[d[8]] || 'paramètre de piste');
+      if (!n && d[6] === 0x30 && d[7] >= 0x50 && d[7] <= 0x5A) n = TR[d[7]-0x50] + ' · ' + ({0:'Volume',1:'Pan',0x29:'Mute',0x0F:'Pattern'}[d[8]] || 'paramètre de piste');
       if (!n && d[6] === 0x31 && (d[7] & 0xF0) === 0x50) n = TR[d[7] & 15] + ' · ' + ({0:'Arpège type',8:'Arpège vitesse'}[d[8]] || 'arpège');
       if (!n && d[6] === 0x31) n = 'Son de la piste ' + ((d[7] & 15) + 1);
       if (!n && d[6] === 0x01 && (d[7] & 0xF0) === 0x10 && d[8] === 0x30) n = (TR[d[7] & 15] || 'Piste ?') + ' · page des paramètres de son';
@@ -317,6 +385,7 @@ function describe(d){
       if (!n && d[6] === 0x01) n = 'Interface, à identifier';
       return 'SysEx ' + hex([d[6],d[7],d[8]]) + ' = ' + hex(d.slice(9,-1)) + (n ? ' (' + n + ')' : ' (inconnu)');
     }
+    if (d[1] === 0x43 && (d[2] & 0xF0) === 0x00 && d[3] === 0x7F && d.length > 13) return 'Bloc ' + hex([d[8],d[9],d[10]]) + ' (' + (d.length - 13) + ' octets)' + (d[8] === 0x31 && d[10] === 0 ? ' · nom du son de ' + (TR[d[9]] || '?') : '');
     if (d[1] === 0x7E) return 'SysEx universel';
     return 'SysEx';
   }
@@ -326,6 +395,13 @@ function describe(d){
   if (t === 0x80) return c + ' · Note off ' + NOTE(d[1]);
   if (t === 0xE0) return c + ' · Pitch bend';
   return '';
+}
+function logOut(b){
+  const now = new Date(), ts = now.toTimeString().slice(0,8) + '.' + String(now.getMilliseconds()).padStart(3,'0');
+  const kindTxt = b[2] === 0x30 ? 'Demande de paramètre ' : b[2] === 0x20 ? 'Demande de bloc ' : 'Envoi ';
+  logL.unshift(ts + '  → ' + kindTxt + (b.length > 8 ? hex(b.slice(6, 9)) : hex(b)) + '\n              ' + hex(b));
+  if (logL.length > 80) logL.pop();
+  if ($('log').closest('details').open) $('log').textContent = logL.join('\n');
 }
 function log(d){
   const t = d[0] & 0xF0;
@@ -353,6 +429,7 @@ function handle(d, t){
     const p = P[cc];
     if (!p) return show(i, 'CC ' + cc, v, v/127*100, 0, 'Canal ' + (i+1) + ' · CC ' + cc + ' (non répertorié)');
     if (cc === 7) setVol(i, v);
+    if (cc === 10) st[i].pan = v;
     if (cc === 23) setMute(i, v >= 64);
     const txt = p.f ? p.f(v) : v;
     if (!p.master) (st[i].v ||= {})[cc] = txt;
@@ -375,6 +452,7 @@ function handle(d, t){
     st[trk].sound = num; st[trk].name = name; $('ts'+trk).textContent = '#' + num; $('ts'+trk).title = name || '';
     show(trk, lab + ' · n° ' + num, name || '#' + num, null, 0, raw);
     if (sub && i !== trk) $('fSub').textContent = 'Piste ' + (trk+1) + ' · ' + sub;
+    if (msb === 63 || msb === 64){ view = {i: trk, mode:'name'}; reqBulk(0x31, trk, 0x00); }
     return;
   }
 }
@@ -428,7 +506,7 @@ async function listen(){
   $('dot').className = 'dot' + (live.length ? ' ok' : '');
   setConn(live.length > 0);
   if (!live.length) return;
-  identify();
+  identify(); askAll();
   rx = 0; clearTimeout(checkT);
   checkT = setTimeout(() => {
     if (!rx) msg('Connecté à « ' + live.map(p => p.name).join(', ') + ' », mais rien n’est reçu pour l’instant. Tourne un encodeur ou lance la lecture. Si rien ne bouge : dans l’appli SEQTRAK, active les filtres de sortie MIDI (Control Change, Program Change, System Exclusive, MIDI Clock Out) et choisis la sortie USB.');
@@ -500,11 +578,13 @@ async function connectBle(){
     const chr = await (await srv.getPrimaryService(BLE_SVC)).getCharacteristic(BLE_CHR);
     chr.addEventListener('characteristicvaluechanged', e => { const v = e.target.value; bleParse(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); });
     await chr.startNotifications();
-    bleDev.addEventListener('gattserverdisconnected', () => { $('dot').className = 'dot'; $('port').innerHTML = '<option value="">Non connecté</option>'; diag('Bluetooth déconnecté.'); live = []; setConn(false); });
+    bleChr = chr;
+    bleDev.addEventListener('gattserverdisconnected', () => { $('dot').className = 'dot'; $('port').innerHTML = '<option value="">Non connecté</option>'; diag('Bluetooth déconnecté.'); live = []; bleChr = null; bleQ = []; setConn(false); });
     live = [{name: bleDev.name || 'SEQTRAK (Bluetooth)'}];
     $('port').innerHTML = '<option value="">' + live[0].name.replace(/[<>&"]/g,'') + ' (Bluetooth)</option>';
     $('dot').className = 'dot ok'; msg(''); diag('Connecté en Bluetooth : ' + live[0].name); setConn(true);
     try { await chr.writeValueWithoutResponse(Uint8Array.from([0x80,0x80,0xF0,0x7E,0x7F,0x06,0x01,0x80,0xF7])); } catch(e){}
+    askAll();
     rx = 0; clearTimeout(checkT);
     checkT = setTimeout(() => { if (!rx) msg('Connecté en Bluetooth, mais rien n’est reçu pour l’instant. Tourne un encodeur ou lance la lecture. Si rien ne bouge, vérifie les filtres de sortie MIDI dans l’appli SEQTRAK (Bluetooth activé).'); }, 5000);
   } catch(e){
