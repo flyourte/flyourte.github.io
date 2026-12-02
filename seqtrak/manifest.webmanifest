@@ -1,6 +1,6 @@
 {
-  "name": "SEQTRAK – écran",
-  "short_name": "SEQTRAK",
+  "name": "SEQTRAK Screen",
+  "short_name": "SEQTRAK Screen",
   "description": "Écran externe pour Yamaha SEQTRAK : affiche le paramètre que tu touches.",
   "lang": "fr",
   "start_url": "./",
