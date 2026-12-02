@@ -31,6 +31,7 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--or);outline-of
 .read{display:flex;flex-direction:column;line-height:1}
 .read small{color:var(--mute);font-size:13px;margin-bottom:4px}
 .read span{font:600 30px/1 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+#proj{max-width:38vw;overflow:hidden;text-overflow:ellipsis}
 .ctl{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
 .focus{display:flex;flex-direction:column;justify-content:center;gap:clamp(6px,1.5vh,16px);padding:clamp(18px,4vh,48px) max(5vw,16px);transition:opacity .6s}
 .focus.idle .pval,.focus.idle .gauge{opacity:.35}
@@ -92,6 +93,8 @@ pre{margin:6px 0 0;max-height:200px;overflow:auto;background:var(--panel);border
   <div class="read"><small>Swing</small><span id="swing">—</span></div>
   <div class="read"><small>Transport</small><span id="tr">■ Stop</span></div>
   <div class="read"><small>Pattern</small><span id="pat">—</span></div>
+  <div class="read"><small>Projet</small><span id="proj">—</span></div>
+  <div class="read"><small>Batterie</small><span id="bat">—</span></div>
   <div class="ctl">
     <select id="port" aria-label="Entrée MIDI"><option value="">Non connecté</option></select>
     <button id="connect">Connecter (USB)</button>
@@ -279,23 +282,24 @@ function sendMidi(b){
 }
 const pending = {}, key3 = (a,b,c) => a*65536 + b*256 + c;
 function req(ah, am, al){ pending[key3(ah,am,al)] = performance.now(); sendMidi([0xF0,0x43,0x30,0x7F,0x1C,0x0C,ah,am,al,0xF7]); }
-function reqBulk(ah, am, al){ pending[key3(ah,am,al)] = performance.now(); sendMidi([0xF0,0x43,0x20,0x7F,0x1C,0x0C,ah,am,al,0xF7]); }
-// Piste : volume, pan, mute, pattern + nom du son (Sound Common Name, 31 0p 00)
-function askTrack(i){ [0x00,0x01,0x29,0x0F].forEach(a => req(0x30, 0x50+i, a)); reqBulk(0x31, i, 0x00); }
+// Adresses « 01 » (état en direct, non documenté par Yamaha) : d'après seqtrak-docs (jaeggerr, licence MIT)
+const askName = i => req(0x01, 0x10 | i, 0x35);            // CurrentSoundName, presets et sons utilisateur
+function askTrack(i){ [0x00,0x01,0x29,0x0F].forEach(a => req(0x30, 0x50+i, a)); askName(i); }
 function askAll(){
+  [0x02,0x15,0x16,0x20].forEach(a => req(0x01,0x10,a));   // batterie, projet, nom du projet, lecture
   req(0x30,0x40,0x76); req(0x30,0x40,0x7C);
   for (let i = 0; i < 11; i++){ req(0x30,0x50+i,0x00); req(0x30,0x50+i,0x29); }
-  for (let i = 0; i < 11; i++) reqBulk(0x31, i, 0x00);
+  for (let i = 0; i < 11; i++) askName(i);
 }
-// Nom du son : UTF-8 « 7-bit encoded » (1 octet de bits forts puis 7 octets), avec repli si le format diffère
+let proj = null;
+setInterval(() => { if (live.length){ req(0x01,0x10,0x02); req(0x01,0x10,0x15); } }, 60000);
+// Chaînes (noms) : paquets de 8 octets MIDI = 1 octet de bits forts + 7 octets, bit fort du 1er octet en premier
+// (vérifié sur l'appareil, cf. seqtrak-docs). Le dernier paquet peut être partiel.
 function decodeName(raw){
-  const cut = a => { const z = a.indexOf(0); return z < 0 ? a : a.slice(0, z); };
-  const dec = a => { try { return new TextDecoder('utf-8', {fatal:true}).decode(Uint8Array.from(cut(a))).trim(); } catch(e){ return null; } };
-  const unpack = rev => { const o = []; for (let k = 0; k < raw.length; k += 8){ const m = raw[k]; for (let j = 1; j < 8 && k+j < raw.length; j++) o.push(raw[k+j] | (((m >> (rev ? 7-j : j-1)) & 1) << 7)); } return o; };
-  for (const c of (raw[0] === 0 ? [unpack(0), unpack(1), raw] : [raw, unpack(0), unpack(1)])){
-    const t = dec(c); if (t && /^[^\u0000-\u001f�]+$/.test(t)) return t;
-  }
-  return null;
+  const o = [];
+  for (let k = 0; k < raw.length; k += 8){ const h = raw[k]; for (let j = 1; j < 8 && k+j < raw.length; j++) o.push(raw[k+j] | (((h >> (7-j)) & 1) << 7)); }
+  const z = o.indexOf(0), b = z < 0 ? o : o.slice(0, z);
+  try { return new TextDecoder('utf-8', {fatal:true}).decode(Uint8Array.from(b)).trim() || null; } catch(e){ return null; }
 }
 const panTxt = v => v === 64 ? 'C' : v < 64 ? 'L' + (64 - v) : 'R' + (v - 64);
 // Vue « piste » : rafraîchie quand les réponses arrivent
@@ -339,15 +343,22 @@ function sysex(d){
   //   01 1p 30 = page des paramètres de son (0 = page 1)
   if (ah === 0x01 && (am & 0xF0) === 0x10){
     const pt = am & 0x0F;
+    if (al === 0x35 && pt <= 10){ const n = decodeName(v); if (n){ st[pt].name = n; $('ts'+pt).title = n; } refreshView(); return; }
+    if (am === 0x10 && al < 0x30){
+      if (al === 0x02){ $('bat').textContent = v[0] + ' %'; return; }
+      if (al === 0x15){ if (proj !== v[0]){ const first = proj === null; proj = v[0]; if (!first) askAll(); else req(0x01,0x10,0x16); } return; }
+      if (al === 0x16){ const n = decodeName(v); if (n) $('proj').textContent = n; return; }
+      if (al === 0x20){ transport(v[0] === 1); return; }
+    }
     if (al === 0x30 && pt <= 10){
       const i = selTrack = pt, n = v[0], tot = kind(i) === 'drum' ? (n >= 3 ? 4 : 3) : PAGES[kind(i)].length;
       return show(i, 'Paramètres de son', 'Page ' + (n+1) + '/' + tot, null, 0, r + ' = ' + hex(v), pageHTML(i, n));
     }
     if (al === 0x27 && v[0] <= 10){ const i = selTrack = v[0]; showTrack(i, 'Piste sélectionnée', r + ' = ' + hex(v) + (st[i].sound ? ' · son n° ' + st[i].sound : '')); askTrack(i); return; }
-    if (al === 0x18 && v[0]){
+    if (al === 0x18 && v[0] === 0x0D){
       const i = am !== 0x10 && pt <= 10 ? (selTrack = pt) : selTrack;
       show(i, 'Son', nameOf(i) || '…', null, 0, r + ' = ' + hex(v) + (st[i].sound ? ' · son n° ' + st[i].sound : '')); view = {i, mode:'name'};
-      reqBulk(0x31, i, 0x00); return;
+      askName(i); return;
     }
     return;
   }
@@ -370,7 +381,7 @@ function sysex(d){
 /* ---------- Routeur MIDI ---------- */
 const logL = [];
 const NOTE = n => ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][n%12] + (Math.floor(n/12) - 2);
-const SXN = {'304076':'Tempo','30407C':'Swing','304066':'Volume projet','304068':'Solo','000000':'Volume général','000001':'Volume casque','480900':'Algorithme FM','011027':'Piste sélectionnée','011018':'Appui sur SOUND (0D) / relâché (00)'};
+const SXN = {'304076':'Tempo','30407C':'Swing','304066':'Volume projet','304068':'Solo','000000':'Volume général','000001':'Volume casque','480900':'Algorithme FM','011027':'Piste sélectionnée','011018':'Mode des pads (13 = SOUND tenu)','011002':'Batterie','011015':'Projet en cours','011016':'Nom du projet','011020':'Lecture / stop','01102E':'LEDs de paramètre'};
 function describe(d){
   const s = d[0], t = s & 0xF0, c = 'Canal ' + ((s & 15) + 1);
   if (s === 0xFA) return 'Start'; if (s === 0xFB) return 'Continue'; if (s === 0xFC) return 'Stop';
@@ -381,7 +392,7 @@ function describe(d){
       if (!n && d[6] === 0x31 && (d[7] & 0xF0) === 0x50) n = TR[d[7] & 15] + ' · ' + ({0:'Arpège type',8:'Arpège vitesse'}[d[8]] || 'arpège');
       if (!n && d[6] === 0x31) n = 'Son de la piste ' + ((d[7] & 15) + 1);
       if (!n && d[6] === 0x01 && (d[7] & 0xF0) === 0x10 && d[8] === 0x30) n = (TR[d[7] & 15] || 'Piste ?') + ' · page des paramètres de son';
-      if (!n && d[6] === 0x01 && (d[7] & 0xF0) === 0x10 && d[8] === 0x18) n = 'Appui sur SOUND (0D) / relâché (00)';
+      if (!n && d[6] === 0x01 && (d[7] & 0xF0) === 0x10 && d[8] === 0x35) n = 'nom du son de ' + (TR[d[7] & 15] || '?');
       if (!n && d[6] === 0x01) n = 'Interface, à identifier';
       return 'SysEx ' + hex([d[6],d[7],d[8]]) + ' = ' + hex(d.slice(9,-1)) + (n ? ' (' + n + ')' : ' (inconnu)');
     }
@@ -452,7 +463,7 @@ function handle(d, t){
     st[trk].sound = num; st[trk].name = name; $('ts'+trk).textContent = '#' + num; $('ts'+trk).title = name || '';
     show(trk, lab + ' · n° ' + num, name || '#' + num, null, 0, raw);
     if (sub && i !== trk) $('fSub').textContent = 'Piste ' + (trk+1) + ' · ' + sub;
-    if (msb === 63 || msb === 64){ view = {i: trk, mode:'name'}; reqBulk(0x31, trk, 0x00); }
+    if (msb === 63 || msb === 64){ view = {i: trk, mode:'name'}; askName(trk); }
     return;
   }
 }
