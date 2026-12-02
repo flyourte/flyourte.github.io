@@ -38,8 +38,14 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--or);outline-of
 .chip{font:600 clamp(20px,3vw,30px)/1 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;padding:8px 14px;border-radius:8px;background:#333;color:#111;letter-spacing:.03em}
 .sub{color:var(--mute);font-size:15px}
 .pname{font:600 clamp(30px,6vw,72px)/1.05 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;text-wrap:balance}
-.pval{font:600 clamp(80px,19vw,230px)/.9 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;color:var(--or);transition:opacity .6s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pval{padding-bottom:.06em;font:600 clamp(80px,19vw,230px)/.95 "Barlow Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;color:var(--or);transition:opacity .6s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pval.long{font-size:clamp(40px,8.5vw,120px);line-height:1.02;white-space:normal;text-wrap:balance;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.fig-algo{height:clamp(120px,22vh,210px);max-width:460px;display:flex;flex-direction:column;gap:6px}
+.fig-algo[hidden]{display:none}
+.fig-algo svg{flex:1;min-height:0;width:100%;font-family:Inter,system-ui,sans-serif}
+.leg{font-size:13px;color:var(--mute);display:flex;align-items:center;gap:6px}
+.leg span{width:12px;height:12px;display:inline-block;background:var(--or);border-radius:2px}
+.leg .mod{background:#3a3e45;border-radius:50%;margin-left:10px}
 .gauge{position:relative;height:14px;border-radius:7px;background:var(--panel);border:1px solid var(--line);overflow:hidden;max-width:1100px;transition:opacity .6s}
 .gauge i{position:absolute;top:0;bottom:0;left:0;width:0;background:var(--or);transition:left .08s,width .08s}
 .gauge b{position:absolute;top:-2px;bottom:-2px;left:50%;width:2px;background:var(--ink);opacity:.5;display:none}
@@ -61,6 +67,9 @@ button:focus-visible,select:focus-visible{outline:2px solid var(--or);outline-of
 .tk.muted .mb{display:block}
 .foot{padding:0 max(3vw,14px) 14px;color:var(--mute);font-size:14px}
 .foot p{margin:8px 0}
+.logbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:6px 0}
+.logbar label{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+.logbar input{width:20px;height:20px;accent-color:var(--or)}
 details summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
 pre{margin:6px 0 0;max-height:200px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;font:13px/1.5 ui-monospace,Menlo,monospace;color:#c9ccd1}
 #msg:empty{display:none}
@@ -88,6 +97,7 @@ pre{margin:6px 0 0;max-height:200px;overflow:auto;background:var(--panel);border
   <div class="who"><span class="chip" id="fTrack">SEQTRAK</span><span class="sub" id="fSub">en attente</span></div>
   <div class="pname" id="fName">Tourne un encodeur</div>
   <div class="pval" id="fVal">—</div>
+  <div class="fig-algo" id="fig" hidden></div>
   <div class="gauge none" id="gauge"><i id="fill"></i><b></b></div>
   <div class="raw" id="fRaw"></div>
 </main>
@@ -97,7 +107,7 @@ pre{margin:6px 0 0;max-height:200px;overflow:auto;background:var(--panel);border
 <div class="foot">
   <p id="msg"></p>
   <p><span id="diag">Pas encore connecté.</span> <span id="rx"></span></p>
-  <details><summary>Journal MIDI (messages bruts)</summary><pre id="log"></pre></details>
+  <details><summary>Journal MIDI</summary><div class="logbar"><button id="logClear" type="button">Effacer</button><label><input type="checkbox" id="logNotes"> Afficher les notes</label></div><pre id="log"></pre></details>
 </div>
 
 <script>
@@ -116,15 +126,22 @@ def(7,'Volume'); def(11,'Expression');
 def(10,'Pan',{min:1,bi:1,f:v => v === 64 ? 'C' : v < 64 ? 'L' + (64 - v) : 'R' + (v - 64)});
 def(25,'Pitch',{min:40,max:88,bi:1,f:sgn,u:'demi-tons'});
 def(26,'Mono / Poly / Accord',{max:2,f:v => ['Mono','Poly','Accord'][v] ?? v});
-def(73,'Attaque'); def(75,'Decay / Release');
-def(74,'Filtre · Cutoff'); def(71,'Filtre · Résonance');
+// 71, 73, 74, 75 : décalage de −64 à +63 autour de la valeur du son (64 = 0)
+def(73,'Attaque',{bi:1,f:sgn,u:'décalage'}); def(75,'Decay / Release',{bi:1,f:sgn,u:'décalage'});
+def(74,'Filtre · Cutoff',{bi:1,f:sgn,u:'décalage'}); def(71,'Filtre · Résonance',{bi:1,f:sgn,u:'décalage'});
 def(91,'Envoi Reverb'); def(94,'Envoi Delay');
-def(20,'EQ · Aigus',{min:40,max:88,bi:1,f:sgn}); def(21,'EQ · Graves',{min:40,max:88,bi:1,f:sgn});
+const dB = v => { const x = (v - 64) / 2; return (x > 0 ? '+' : x < 0 ? '−' : '') + String(Math.abs(x)).replace('.', ',') + ' dB'; };
+def(20,'EQ · Aigus',{min:40,max:88,bi:1,f:dB}); def(21,'EQ · Graves',{min:40,max:88,bi:1,f:dB});
 def(5,'Portamento · Temps',{f:v => v ? v : 'Off'});
 def(65,'Portamento',{max:1,f:v => v ? 'On' : 'Off'});
-def(27,'Arpège · Type',{max:16,f:v => v ? 'Type ' + v : 'Off'});
-def(28,'Arpège · Gate'); def(29,'Arpège · Vitesse',{max:9});
-def(116,'FM · Algorithme'); def(117,'FM · Quantité de modulation');
+const ARP = ['Off','Up','Up 2 Octaves','Down','Down 2 Octaves','Random','Random 2 Octaves','Up / Down A','Up / Down A 2 Oct.','Up / Down B','Up / Down B 2 Oct.','Thumb Up','Unison','Chord 1','Chord 2','As Played'];
+// Vitesse = 1 / durée de note. Base : double croche à 100 %.
+const ARPSPD = [['Triple croche','1/32','200 %'],['Double croche de triolet','1/16 T','150 %'],['Triple croche pointée','1/32 pointée','133 %'],['Double croche','1/16','100 %'],['Croche de triolet','1/8 T','75 %'],['Double croche pointée','1/16 pointée','66 %'],['Croche','1/8','50 %'],['Noire de triolet','1/4 T','37,5 %'],['Croche pointée','1/8 pointée','33 %'],['Noire','1/4','25 %']];
+def(27,'Arpège · Type',{max:15,f:v => ARP[v] ?? v});
+def(28,'Arpège · Gate',{f:v => Math.round(v/127*200) + ' %'});
+def(29,'Arpège · Vitesse',{max:9,f:v => ARPSPD[v] ? ARPSPD[v][0] : v, x:v => ARPSPD[v] ? ARPSPD[v][1] + ' · vitesse ' + ARPSPD[v][2] : ''});
+const algIdx = v => v <= 11 ? v : Math.min(11, Math.floor(v*12/128));
+def(116,'FM · Algorithme',{max:11,f:v => 'Algo ' + (algIdx(v)+1), fig:v => algoSVG(algIdx(v))}); def(117,'FM · Quantité de modulation');
 def(118,'FM · Fréquence du modulateur'); def(119,'FM · Feedback');
 [102,103,104].forEach((c,i) => def(c,'Master FX 1 · Param ' + (i+1),{master:1}));
 def(105,'Master FX 2 · Param',{master:1}); def(106,'Master FX 3 · Param',{master:1});
@@ -134,6 +151,34 @@ def(105,'Master FX 2 · Param',{master:1}); def(106,'Master FX 3 · Param',{mast
 def(23,'Mute',{f:v => v >= 64 ? 'On' : 'Off'});
 def(24,'Solo',{max:11,f:v => v ? TR[v-1] ?? v : 'Off'});
 def(64,'Sustain',{f:v => v >= 64 ? 'On' : 'Off'});
+
+/* ---------- Algorithmes FM (DX) ---------- */
+const ALG = [
+ {n:[[1,0,1],[2,1,1],[3,2,1],[4,3,1]], e:[[2,1],[3,2],[4,3]], c:[1]},
+ {n:[[1,0,1],[2,1,1],[4,2,0],[3,2,2]], e:[[2,1],[4,2],[3,2]], c:[1]},
+ {n:[[1,0,1],[2,1,0],[3,2,0],[4,1,2]], e:[[2,1],[3,2],[4,1]], c:[1]},
+ {n:[[1,0,1],[2,1,0],[3,1,2],[4,2,1]], e:[[2,1],[3,1],[4,2],[4,3]], c:[1]},
+ {n:[[1,0,1],[2,1,0],[3,1,1],[4,1,2]], e:[[2,1],[3,1],[4,1]], c:[1]},
+ {n:[[1,0,0],[2,0,1.2],[3,1,1.2],[4,2,1.2]], e:[[3,2],[4,3]], c:[1,2]},
+ {n:[[1,0,0],[2,0,2],[3,1,1],[4,2,1]], e:[[3,1],[3,2],[4,3]], c:[1,2]},
+ {n:[[1,0,0],[2,1,0],[3,0,1.2],[4,1,1.2]], e:[[2,1],[4,3]], c:[1,3]},
+ {n:[[1,0,0],[2,0,1],[3,0,2],[4,1,1]], e:[[4,1],[4,2],[4,3]], c:[1,2,3]},
+ {n:[[1,0,0],[2,0,1],[3,0,2],[4,1,1.5]], e:[[4,2],[4,3]], c:[1,2,3]},
+ {n:[[1,0,0],[2,0,1],[3,0,2],[4,1,2]], e:[[4,3]], c:[1,2,3]},
+ {n:[[1,0,0],[2,0,1],[3,0,2],[4,0,3]], e:[], c:[1,2,3,4]},
+];
+function algoSVG(i){
+  const a = ALG[i], DX = 84, DY = 56, h = 19, pad = 24, pos = {};
+  a.n.forEach(([o,x,y]) => pos[o] = [pad + h + x*DX, pad + h + y*DY]);
+  const W = Math.max(...a.n.map(n => n[1]))*DX + 2*(pad+h), H = Math.max(...a.n.map(n => n[2]))*DY + 2*(pad+h);
+  const lines = a.e.map(([m,t]) => { const [x1,y1] = pos[t], [x2,y2] = pos[m], xm = (x1+x2)/2;
+    return `<path d="M${x1} ${y1}H${xm}V${y2}H${x2}" fill="none" stroke="#8d9198" stroke-width="3"/>`; }).join('');
+  const nodes = a.n.map(([o]) => { const [x,y] = pos[o], car = a.c.includes(o);
+    return (car ? `<rect x="${x-h}" y="${y-h}" width="${2*h}" height="${2*h}" rx="4" fill="#ff6a1a"/>` : `<circle cx="${x}" cy="${y}" r="${h}" fill="#3a3e45"/>`)
+      + `<text x="${x}" y="${y+7}" text-anchor="middle" font-size="21" font-weight="600" fill="${car ? '#111' : '#f3efe8'}">${o}</text>`; }).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Algorithme ${i+1}">${lines}${nodes}</svg>`
+    + '<div class="leg"><span class="car"></span>porteuse <span class="mod"></span>modulateur</div>';
+}
 
 /* ---------- Pistes ---------- */
 $('tracks').innerHTML = TR.map((n,i) => `<div class="tk" id="tk${i}" style="--c:${COL[i]}">
@@ -149,7 +194,7 @@ function activate(i){ if (actI >= 0) $('tk'+actI).classList.remove('act'); actI 
 
 /* ---------- Grand afficheur ---------- */
 let idleT;
-function show(trk, name, txt, pct, bi, raw){
+function show(trk, name, txt, pct, bi, raw, fig){
   const chip = $('fTrack');
   if (typeof trk === 'number'){ chip.textContent = TR[trk]; chip.style.background = COL[trk]; $('fSub').textContent = 'Piste ' + (trk+1); activate(trk); }
   else { chip.textContent = trk; chip.style.background = '#d9d4cc'; $('fSub').textContent = trk === 'MASTER' ? 'Effets master' : 'Projet'; activate(-1); }
@@ -164,6 +209,7 @@ function show(trk, name, txt, pct, bi, raw){
     else { f.style.left = '0'; f.style.width = pct + '%'; }
   }
   $('fRaw').textContent = raw || '';
+  const fg = $('fig'); fg.hidden = !fig; fg.innerHTML = fig || '';
   const fo = $('focus'); fo.classList.remove('idle');
   clearTimeout(idleT); idleT = setTimeout(() => fo.classList.add('idle'), 2500);
 }
@@ -192,6 +238,12 @@ function sysex(d){
     if (al === 0x66) return show('PROJET','Volume du projet', v[0], v[0]/127*100, 0, r);
     if (al === 0x68) return show('PROJET','Solo', v[0] ? TR[v[0]-1] : 'Off', null, 0, r);
   }
+  if (ah === 0x48 && am === 0x09 && al === 0x00) return show(9, 'FM · Algorithme', 'Algo ' + (Math.min(11,v[0])+1), null, 0, r, algoSVG(Math.min(11,v[0])));
+  if (ah === 0x31 && (am & 0xF0) === 0x50 && (am & 0x0F) <= 10){
+    const i = am & 0x0F;
+    if (al === 0x00) return show(i, 'Arpège · Type', ARP[v[0]] ?? v[0], null, 0, r);
+    if (al === 0x08 && ARPSPD[v[0]]) return show(i, 'Arpège · Vitesse', ARPSPD[v[0]][0], v[0]/9*100, 0, r + ' · ' + ARPSPD[v[0]][1] + ' · vitesse ' + ARPSPD[v[0]][2]);
+  }
   if (ah === 0x00 && am === 0x00 && al <= 1) return show('PROJET', al ? 'Volume casque' : 'Volume général', v[0], v[0]/127*100, 0, r);
   if (ah === 0x30 && am >= 0x50 && am <= 0x5A){
     const i = am - 0x50;
@@ -203,7 +255,37 @@ function sysex(d){
 
 /* ---------- Routeur MIDI ---------- */
 const logL = [];
-function log(d){ logL.unshift(hex(d)); if (logL.length > 60) logL.pop(); if ($('log').closest('details').open) $('log').textContent = logL.join('\n'); }
+const NOTE = n => ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][n%12] + (Math.floor(n/12) - 2);
+const SXN = {'304076':'Tempo','30407C':'Swing','304066':'Volume projet','304068':'Solo','000000':'Volume général','000001':'Volume casque','480900':'Algorithme FM'};
+function describe(d){
+  const s = d[0], t = s & 0xF0, c = 'Canal ' + ((s & 15) + 1);
+  if (s === 0xFA) return 'Start'; if (s === 0xFB) return 'Continue'; if (s === 0xFC) return 'Stop';
+  if (s === 0xF0){
+    if (d[1] === 0x43 && (d[2] & 0xF0) === 0x10 && d.length > 9){
+      const a = hex([d[6],d[7],d[8]]).replace(/ /g,''); let n = SXN[a];
+      if (!n && d[6] === 0x30 && d[7] >= 0x50 && d[7] <= 0x5A) n = TR[d[7]-0x50] + ' · ' + ({0:'Volume',0x29:'Mute',0x0F:'Pattern'}[d[8]] || 'paramètre de piste');
+      if (!n && d[6] === 0x31 && (d[7] & 0xF0) === 0x50) n = TR[d[7] & 15] + ' · ' + ({0:'Arpège type',8:'Arpège vitesse'}[d[8]] || 'arpège');
+      if (!n && d[6] === 0x31) n = 'Son de la piste ' + ((d[7] & 15) + 1);
+      return 'SysEx ' + hex([d[6],d[7],d[8]]) + ' = ' + hex(d.slice(9,-1)) + (n ? ' (' + n + ')' : ' (inconnu)');
+    }
+    if (d[1] === 0x7E) return 'SysEx universel';
+    return 'SysEx';
+  }
+  if (t === 0xB0) return c + ' · CC ' + d[1] + ' = ' + d[2] + (P[d[1]] ? ' (' + P[d[1]].n + ')' : d[1] === 0 ? ' (Bank MSB)' : d[1] === 32 ? ' (Bank LSB)' : ' (inconnu)');
+  if (t === 0xC0) return c + ' · Program ' + d[1];
+  if (t === 0x90) return c + ' · Note ' + NOTE(d[1]) + ' vél. ' + d[2];
+  if (t === 0x80) return c + ' · Note off ' + NOTE(d[1]);
+  if (t === 0xE0) return c + ' · Pitch bend';
+  return '';
+}
+function log(d){
+  const t = d[0] & 0xF0;
+  if ((t === 0x90 || t === 0x80) && !$('logNotes').checked) return;
+  const now = new Date(), ts = now.toTimeString().slice(0,8) + '.' + String(now.getMilliseconds()).padStart(3,'0');
+  logL.unshift(ts + '  ' + describe(d) + '\n              ' + hex(d.length > 20 ? d.slice(0,20) : d) + (d.length > 20 ? ' …' : ''));
+  if (logL.length > 80) logL.pop();
+  if ($('log').closest('details').open) $('log').textContent = logL.join('\n');
+}
 function handle(d, t){
   const s = d[0];
   if (s === 0xF8) return clock(t);
@@ -224,7 +306,8 @@ function handle(d, t){
     if (cc === 7) setVol(i, v);
     if (cc === 23) setMute(i, v >= 64);
     const txt = p.f ? p.f(v) : v;
-    return show(p.master ? 'MASTER' : i, p.n, txt,(v-p.min)/(p.max-p.min)*100, p.bi, 'Canal ' + (i+1) + ' · CC ' + cc + ' = ' + v + (p.u ? ' · ' + p.u : ''));
+    const extra = p.x ? p.x(v) : p.u || '';
+    return show(p.master ? 'MASTER' : i, p.n, txt, p.fig ? null : (v-p.min)/(p.max-p.min)*100, p.bi, 'Canal ' + (i+1) + ' · CC ' + cc + ' = ' + v + (extra ? ' · ' + extra : ''), p.fig ? p.fig(v) : null);
   }
   if (type === 0xC0){
     const {msb, lsb} = st[i], pc = d[1];
@@ -246,6 +329,7 @@ function handle(d, t){
   }
 }
 $('log').closest('details').addEventListener('toggle', () => $('log').textContent = logL.join('\n'));
+$('logClear').addEventListener('click', () => { logL.length = 0; $('log').textContent = ''; });
 
 /* ---------- Web MIDI ---------- */
 const msg = t => $('msg').textContent = t;
