@@ -267,15 +267,22 @@ function sysex(d){
     if (al === 0x68) return show('PROJET','Solo', v[0] ? TR[v[0]-1] : 'Off', null, 0, r);
   }
   // Messages d'interface (non documentés, observés sur l'appareil) : 01 10 27 = piste sélectionnée
-  // 01 10 18 = appui sur SOUND (0D) / relâché (00) ; 01 1x 30 = page des paramètres de son (0 = page 1)
-  if (ah === 0x01 && am === 0x10){
+  // Messages d'interface (non documentés, observés sur l'appareil). Adresse 01 1p xx, p = piste (0 = KICK … 10 = SAMPLER)
+  //   01 10 27 = piste sélectionnée (valeur = n° de piste)
+  //   01 1p 18 = appui sur SOUND (0D) / relâché (00)
+  //   01 1p 30 = page des paramètres de son (0 = page 1)
+  if (ah === 0x01 && (am & 0xF0) === 0x10){
+    const pt = am & 0x0F;
+    if (al === 0x30 && pt <= 10){
+      const i = selTrack = pt, n = v[0], tot = kind(i) === 'drum' ? (n >= 3 ? 4 : 3) : PAGES[kind(i)].length;
+      return show(i, 'Paramètres de son', 'Page ' + (n+1) + '/' + tot, null, 0, r + ' = ' + hex(v), pageHTML(i, n));
+    }
     if (al === 0x27 && v[0] <= 10){ const i = selTrack = v[0]; return show(i, 'Piste sélectionnée', st[i].name || TR[i], null, 0, r + ' = ' + hex(v) + (st[i].sound ? ' · son n° ' + st[i].sound : '')); }
-    if (al === 0x18 && v[0]){ const i = selTrack; return show(i, 'Son', st[i].name || (st[i].sound ? '#' + st[i].sound : 'Son inconnu pour l’instant'), null, 0, r + ' = ' + hex(v) + (st[i].sound ? ' · son n° ' + st[i].sound : ' · change de son une fois pour que l’écran l’apprenne')); }
+    if (al === 0x18 && v[0]){
+      const i = am !== 0x10 && pt <= 10 ? (selTrack = pt) : selTrack;
+      return show(i, 'Son', st[i].name || (st[i].sound ? '#' + st[i].sound : 'Son inconnu pour l’instant'), null, 0, r + ' = ' + hex(v) + (st[i].sound ? ' · son n° ' + st[i].sound : ' · change de son une fois pour que l’écran l’apprenne'));
+    }
     return;
-  }
-  if (ah === 0x01 && (am & 0xF0) === 0x10 && al === 0x30){
-    const i = selTrack, n = v[0], tot = kind(i) === 'drum' ? (n >= 3 ? 4 : 3) : PAGES[kind(i)].length;
-    return show(i, 'Paramètres de son', 'Page ' + (n+1) + '/' + tot, null, 0, r + ' = ' + hex(v), pageHTML(i, n));
   }
   if (ah === 0x48 && am === 0x09 && al === 0x00) return show(9, 'FM · Algorithme', 'Algo ' + (Math.min(11,v[0])+1), null, 0, r, algoSVG(Math.min(11,v[0])));
   if (ah === 0x31 && (am & 0xF0) === 0x50 && (am & 0x0F) <= 10){
@@ -305,7 +312,8 @@ function describe(d){
       if (!n && d[6] === 0x30 && d[7] >= 0x50 && d[7] <= 0x5A) n = TR[d[7]-0x50] + ' · ' + ({0:'Volume',0x29:'Mute',0x0F:'Pattern'}[d[8]] || 'paramètre de piste');
       if (!n && d[6] === 0x31 && (d[7] & 0xF0) === 0x50) n = TR[d[7] & 15] + ' · ' + ({0:'Arpège type',8:'Arpège vitesse'}[d[8]] || 'arpège');
       if (!n && d[6] === 0x31) n = 'Son de la piste ' + ((d[7] & 15) + 1);
-      if (!n && d[6] === 0x01 && (d[7] & 0xF0) === 0x10 && d[8] === 0x30) n = 'Page des paramètres de son';
+      if (!n && d[6] === 0x01 && (d[7] & 0xF0) === 0x10 && d[8] === 0x30) n = (TR[d[7] & 15] || 'Piste ?') + ' · page des paramètres de son';
+      if (!n && d[6] === 0x01 && (d[7] & 0xF0) === 0x10 && d[8] === 0x18) n = 'Appui sur SOUND (0D) / relâché (00)';
       if (!n && d[6] === 0x01) n = 'Interface, à identifier';
       return 'SysEx ' + hex([d[6],d[7],d[8]]) + ' = ' + hex(d.slice(9,-1)) + (n ? ' (' + n + ')' : ' (inconnu)');
     }
