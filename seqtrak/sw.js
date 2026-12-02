@@ -1,5 +1,5 @@
 // Service worker : garde l'appli en cache pour qu'elle marche hors ligne.
-const CACHE = 'seqtrak-ecran-v1';
+const CACHE = 'seqtrak-ecran-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

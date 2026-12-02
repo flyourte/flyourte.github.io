@@ -76,7 +76,7 @@ pre{margin:6px 0 0;max-height:200px;overflow:auto;background:var(--panel);border
   <div class="read"><small>Transport</small><span id="tr">■ Stop</span></div>
   <div class="read"><small>Pattern</small><span id="pat">—</span></div>
   <div class="ctl">
-    <select id="port" aria-label="Entrée MIDI"><option value="">Aucune entrée</option></select>
+    <select id="port" aria-label="Entrée MIDI"><option value="">Non connecté</option></select>
     <button id="connect">Connecter (USB)</button>
     <button id="ble">Bluetooth</button>
     <button id="demo">Démo</button>
@@ -352,8 +352,9 @@ async function connectBle(){
     const chr = await (await srv.getPrimaryService(BLE_SVC)).getCharacteristic(BLE_CHR);
     chr.addEventListener('characteristicvaluechanged', e => { const v = e.target.value; bleParse(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); });
     await chr.startNotifications();
-    bleDev.addEventListener('gattserverdisconnected', () => { $('dot').className = 'dot'; diag('Bluetooth déconnecté.'); live = []; });
+    bleDev.addEventListener('gattserverdisconnected', () => { $('dot').className = 'dot'; $('port').innerHTML = '<option value="">Non connecté</option>'; diag('Bluetooth déconnecté.'); live = []; });
     live = [{name: bleDev.name || 'SEQTRAK (Bluetooth)'}];
+    $('port').innerHTML = '<option value="">' + live[0].name.replace(/[<>&"]/g,'') + ' (Bluetooth)</option>';
     $('dot').className = 'dot ok'; msg(''); diag('Connecté en Bluetooth : ' + live[0].name);
     try { await chr.writeValueWithoutResponse(Uint8Array.from([0x80,0x80,0xF0,0x7E,0x7F,0x06,0x01,0x80,0xF7])); } catch(e){}
     rx = 0; clearTimeout(checkT);
