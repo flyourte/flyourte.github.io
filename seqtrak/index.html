@@ -250,6 +250,8 @@ $('log').closest('details').addEventListener('toggle', () => $('log').textConten
 /* ---------- Web MIDI ---------- */
 const msg = t => $('msg').textContent = t;
 const diag = t => $('diag').textContent = t;
+// Masque les boutons de connexion tant qu'une connexion est active.
+const setConn = on => { $('connect').hidden = on; $('ble').hidden = on; if (!on) $('rx').textContent = ''; };
 let access = null, live = [], rx = 0, sig = null, checkT;
 const save = (k,v) => { try { localStorage.setItem(k,v); } catch(e){} };
 const load = k => { try { return localStorage.getItem(k); } catch(e){ return null; } };
@@ -268,6 +270,8 @@ function fillPorts(){
   const seq = ins.find(p => /seqtrak/i.test(p.name));
   sel.value = seq ? seq.id : (ins.some(p => p.id === prev) ? prev : '*');
   if (!ins.length){
+    live.forEach(p => p.onmidimessage = null); live = []; setConn(false);
+    sel.innerHTML = '<option value="">Non connecté</option>';
     $('dot').className = 'dot';
     diag('Entrées MIDI détectées : aucune.');
     msg('Le navigateur a bien accès au MIDI, mais ne voit aucun appareil. Vérifie : 1) le câble USB-C transmet les données (pas un câble de charge seule) ; 2) le SEQTRAK est allumé avec plus de 30 % de batterie ; 3) aucun autre logiciel n’utilise le SEQTRAK (sous Windows, un seul programme à la fois : ferme l’appli SEQTRAK, ton DAW…). Puis clique sur Reconnecter.');
@@ -288,6 +292,7 @@ async function listen(){
     live.push(p);
   }
   $('dot').className = 'dot' + (live.length ? ' ok' : '');
+  setConn(live.length > 0);
   if (!live.length) return;
   identify();
   rx = 0; clearTimeout(checkT);
@@ -361,10 +366,10 @@ async function connectBle(){
     const chr = await (await srv.getPrimaryService(BLE_SVC)).getCharacteristic(BLE_CHR);
     chr.addEventListener('characteristicvaluechanged', e => { const v = e.target.value; bleParse(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); });
     await chr.startNotifications();
-    bleDev.addEventListener('gattserverdisconnected', () => { $('dot').className = 'dot'; $('port').innerHTML = '<option value="">Non connecté</option>'; diag('Bluetooth déconnecté.'); live = []; });
+    bleDev.addEventListener('gattserverdisconnected', () => { $('dot').className = 'dot'; $('port').innerHTML = '<option value="">Non connecté</option>'; diag('Bluetooth déconnecté.'); live = []; setConn(false); });
     live = [{name: bleDev.name || 'SEQTRAK (Bluetooth)'}];
     $('port').innerHTML = '<option value="">' + live[0].name.replace(/[<>&"]/g,'') + ' (Bluetooth)</option>';
-    $('dot').className = 'dot ok'; msg(''); diag('Connecté en Bluetooth : ' + live[0].name);
+    $('dot').className = 'dot ok'; msg(''); diag('Connecté en Bluetooth : ' + live[0].name); setConn(true);
     try { await chr.writeValueWithoutResponse(Uint8Array.from([0x80,0x80,0xF0,0x7E,0x7F,0x06,0x01,0x80,0xF7])); } catch(e){}
     rx = 0; clearTimeout(checkT);
     checkT = setTimeout(() => { if (!rx) msg('Connecté en Bluetooth, mais rien n’est reçu pour l’instant. Tourne un encodeur ou lance la lecture. Si rien ne bouge, vérifie les filtres de sortie MIDI dans l’appli SEQTRAK (Bluetooth activé).'); }, 5000);
