@@ -5,6 +5,6 @@
 https://flyourte.github.io/seqtrak/
 
 Sources : liste des sons et format MIDI d'après le *SEQTRAK Data List* de Yamaha (OS V2.00) ;
-adresses non documentées de l'état en direct (`01 xx xx` : piste sélectionnée, page de paramètres,
+données d'effets (`seqtrak/fx.js`, généré par `tools/build_fx.py`) et adresses non documentées de l'état en direct (`01 xx xx` : piste sélectionnée, page de paramètres,
 nom du son en cours, batterie, projet…) d'après [seqtrak-docs](https://github.com/jaeggerr/seqtrak-docs)
 de Jaeger (licence MIT).
